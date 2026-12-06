@@ -10,7 +10,7 @@
 
 ---
 
-## O que ela faz
+## O que o Vellum faz
 
 Uma barra pequena fica flutuando por cima de tudo. Pela barra você escolhe o que quer fazer e risca direto na tela, sem abrir outro programa e sem minimizar nada.
 
@@ -23,7 +23,8 @@ Uma barra pequena fica flutuando por cima de tudo. Pela barra você escolhe o qu
 - **Print da tela**: recorte uma área ou pegue a tela inteira, já copiado para colar onde quiser. Dá para colar o print de volta e desenhar por cima.
 - **Imagens e GIFs flutuantes**: cole uma imagem ou GIF animado com `Ctrl + V`, fixe no lugar para não mover sem querer e ajuste a opacidade.
 - **Não atrapalha**: com a seta normal, o clique passa direto para os programas de baixo, mesmo com desenhos na tela.
-- **Do seu jeito**: tema claro ou escuro, barra discreta (fica transparente quando o mouse sai), 4 cores rápidas e escolha de cor em degradê.
+- **Do seu jeito**: tema claro ou escuro, barra discreta (fica transparente quando o mouse sai), 4 cores rápidas salvas, escolha de cor em degradê, direção de abertura da barra (baixo, cima, esquerda ou direita) e opção de iniciar com o Windows já recolhido.
+- **Cabe na barra de tarefas**: o ícone recolhido tem tamanho compacto e lembra exatamente onde você o deixou.
 - **Vários monitores**: desenha no monitor da barra ou em todos (opção nas Configurações).
 
 Tudo roda só no seu computador. Nada é enviado para a internet.
@@ -58,7 +59,7 @@ Funciona no Windows 10 e 11 (64 bits).
 
 ## Para desenvolvedores
 
-Feita em C# com WPF e .NET 10.
+Feito em C# com WPF e .NET 10.
 
 Rodar a partir do código:
 
