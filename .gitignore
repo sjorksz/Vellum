@@ -8,3 +8,6 @@ obj/
 .vscode/
 *.user
 *.log
+# anotações internas de desenvolvimento (ficam só no PC)
+PROMPT.md
+STATUS.md
