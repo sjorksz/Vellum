@@ -70,5 +70,3 @@ Gerar o executável único (o mesmo dos Releases):
 ```powershell
 dotnet publish CanetaMagica.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o publish
 ```
-
-O ícone é gerado por `Assets/make_icon.py` a partir de `Assets/logo_source.webp`.
