@@ -27,6 +27,21 @@ internal sealed class AddElementAction(DrawingElement element) : IUndoAction
     public void Redo(DrawingSurface surface) => surface.AddElementInternal(element);
 }
 
+internal sealed class AddElementsAction(List<DrawingElement> elements) : IUndoAction
+{
+    public void Undo(DrawingSurface surface)
+    {
+        foreach (var el in elements)
+            surface.RemoveElementInternal(el);
+    }
+
+    public void Redo(DrawingSurface surface)
+    {
+        foreach (var el in elements)
+            surface.AddElementInternal(el);
+    }
+}
+
 internal sealed class RemoveElementsAction(List<DrawingElement> removed) : IUndoAction
 {
     public void Undo(DrawingSurface surface)
@@ -42,10 +57,58 @@ internal sealed class RemoveElementsAction(List<DrawingElement> removed) : IUndo
     }
 }
 
-internal sealed class MoveElementAction(DrawingElement element, Vector delta) : IUndoAction
+internal sealed class MoveElementsAction(List<DrawingElement> elements, Vector delta) : IUndoAction
 {
-    public void Undo(DrawingSurface surface) => element.MoveBy(-delta);
-    public void Redo(DrawingSurface surface) => element.MoveBy(delta);
+    public void Undo(DrawingSurface surface)
+    {
+        foreach (var el in elements)
+            el.MoveBy(-delta);
+    }
+
+    public void Redo(DrawingSurface surface)
+    {
+        foreach (var el in elements)
+            el.MoveBy(delta);
+    }
+}
+
+internal sealed class ChangeColorAction(List<(DrawingElement El, Color OldColor)> changes, Color newColor) : IUndoAction
+{
+    public void Undo(DrawingSurface surface)
+    {
+        foreach (var (el, oldColor) in changes)
+            el.Color = oldColor;
+    }
+
+    public void Redo(DrawingSurface surface)
+    {
+        foreach (var (el, _) in changes)
+            el.Color = newColor;
+    }
+}
+
+internal sealed class ChangeSizeAction(
+    List<(DrawingElement El, double OldThickness, double OldFontSize)> changes,
+    double newThickness,
+    double newFontSize) : IUndoAction
+{
+    public void Undo(DrawingSurface surface)
+    {
+        foreach (var (el, oldThickness, oldFontSize) in changes)
+        {
+            if (el is TextElement t) t.FontSize = oldFontSize;
+            else el.Thickness = oldThickness;
+        }
+    }
+
+    public void Redo(DrawingSurface surface)
+    {
+        foreach (var (el, _, _) in changes)
+        {
+            if (el is TextElement t) t.FontSize = newFontSize;
+            else el.Thickness = newThickness;
+        }
+    }
 }
 
 internal sealed class EditTextAction(TextElement element, string oldText, string newText) : IUndoAction
@@ -85,30 +148,97 @@ public sealed class DrawingSurface : FrameworkElement
     private readonly Stack<IUndoAction> _redoStack = new();
 
     private DrawingElement? _previewElement;
-    private DrawingElement? _selectedElement;
+    private readonly List<DrawingElement> _selectedElements = [];
+    private Rect? _selectionMarquee;
     private DrawingElement? _hiddenEditingElement;
     private List<DrawingElement>? _activeEraseBatch;
     private bool _drawingsVisible = true;
     private BoardMode _boardMode = BoardMode.None;
+    private bool _showGrid;
     private bool _highlightCursor;
+    private bool _showPinnedBadges;
     private Point? _cursorPosition;
     private bool _isCapturingMouse;
 
     public event Action? HistoryChanged;
+    public event Action? SelectionChanged;
 
     public bool CanUndo => _undoStack.Count > 0;
     public bool CanRedo => _redoStack.Count > 0;
-    public bool HasElements => _elements.Count > 0;
+    public bool HasElements => _elements.Any(e => e is not ImageElement { IsPinned: true });
+    public IReadOnlyList<DrawingElement> SelectedElements => _selectedElements;
 
     public DrawingElement? SelectedElement
     {
-        get => _selectedElement;
+        get => _selectedElements.Count == 1 ? _selectedElements[0] : null;
         set
         {
-            if (_selectedElement == value) return;
-            _selectedElement = value;
+            if (value is null)
+            {
+                ClearSelection();
+                return;
+            }
+            if (_selectedElements.Count == 1 && _selectedElements[0] == value) return;
+            _selectedElements.Clear();
+            _selectedElements.Add(value);
+            InvalidateVisual();
+            SelectionChanged?.Invoke();
+        }
+    }
+
+    public Rect? SelectionMarquee
+    {
+        get => _selectionMarquee;
+        set
+        {
+            if (_selectionMarquee == value) return;
+            _selectionMarquee = value;
             InvalidateVisual();
         }
+    }
+
+    public bool ShowPinnedBadges
+    {
+        get => _showPinnedBadges;
+        set
+        {
+            if (_showPinnedBadges == value) return;
+            _showPinnedBadges = value;
+            InvalidateVisual();
+        }
+    }
+
+    public bool IsSelected(DrawingElement element) => _selectedElements.Contains(element);
+
+    public void ClearSelection()
+    {
+        if (_selectedElements.Count == 0) return;
+        _selectedElements.Clear();
+        InvalidateVisual();
+        SelectionChanged?.Invoke();
+    }
+
+    public void SetSelection(IEnumerable<DrawingElement> elements)
+    {
+        _selectedElements.Clear();
+        foreach (var el in elements)
+        {
+            if (_elements.Contains(el) && !_selectedElements.Contains(el))
+                _selectedElements.Add(el);
+        }
+        InvalidateVisual();
+        SelectionChanged?.Invoke();
+    }
+
+    public void ToggleSelection(DrawingElement element)
+    {
+        if (!_elements.Contains(element)) return;
+        if (_selectedElements.Contains(element))
+            _selectedElements.Remove(element);
+        else
+            _selectedElements.Add(element);
+        InvalidateVisual();
+        SelectionChanged?.Invoke();
     }
 
     public DrawingElement? HiddenEditingElement
@@ -140,6 +270,17 @@ public sealed class DrawingSurface : FrameworkElement
         {
             if (_boardMode == value) return;
             _boardMode = value;
+            InvalidateVisual();
+        }
+    }
+
+    public bool ShowGrid
+    {
+        get => _showGrid;
+        set
+        {
+            if (_showGrid == value) return;
+            _showGrid = value;
             InvalidateVisual();
         }
     }
@@ -194,6 +335,27 @@ public sealed class DrawingSurface : FrameworkElement
         HistoryChanged?.Invoke();
     }
 
+    public void CommitElements(List<DrawingElement> elements)
+    {
+        if (elements.Count == 0) return;
+        var now = DateTime.UtcNow;
+        var undoable = new List<DrawingElement>();
+        foreach (var el in elements)
+        {
+            el.CreatedAt = now;
+            _elements.Add(el);
+            if (el.FadeSpeed == FadeInkSpeed.Off)
+                undoable.Add(el);
+        }
+        if (undoable.Count > 0)
+        {
+            _undoStack.Push(new AddElementsAction(undoable));
+            _redoStack.Clear();
+        }
+        InvalidateVisual();
+        HistoryChanged?.Invoke();
+    }
+
     public void RecordUndoAction(IUndoAction action)
     {
         _undoStack.Push(action);
@@ -224,18 +386,35 @@ public sealed class DrawingSurface : FrameworkElement
         return null;
     }
 
+    public List<DrawingElement> HitTestRect(Rect rect)
+    {
+        var result = new List<DrawingElement>();
+        if (rect.IsEmpty) return result;
+
+        foreach (var el in _elements)
+        {
+            if (el is ImageElement { IsPinned: true }) continue;
+            var b = el.GetBounds();
+            if (!b.IsEmpty && b.IntersectsWith(rect))
+                result.Add(el);
+        }
+        return result;
+    }
+
     public ResizeHandle HitTestResizeHandle(Point point)
     {
-        if (_selectedElement is null) return ResizeHandle.None;
+        if (_selectedElements.Count != 1) return ResizeHandle.None;
+        var selected = _selectedElements[0];
+        if (selected is ImageElement { IsPinned: true }) return ResizeHandle.None;
 
-        if (_selectedElement is ShapeElement shape && (shape.Kind == ShapeKind.Line || shape.Kind == ShapeKind.Arrow))
+        if (selected is ShapeElement shape && (shape.Kind == ShapeKind.Line || shape.Kind == ShapeKind.Arrow))
         {
             if ((point - shape.Start).Length <= 11) return ResizeHandle.StartPoint;
             if ((point - shape.End).Length <= 11) return ResizeHandle.EndPoint;
             return ResizeHandle.None;
         }
 
-        var bounds = _selectedElement.GetBounds();
+        var bounds = selected.GetBounds();
         if (bounds.IsEmpty) return ResizeHandle.None;
 
         var br = new Point(bounds.Right, bounds.Bottom);
@@ -252,17 +431,26 @@ public sealed class DrawingSurface : FrameworkElement
 
     public bool DeleteSelected()
     {
-        if (_selectedElement is null || !_elements.Contains(_selectedElement)) return false;
-        var el = _selectedElement;
-        _selectedElement = null;
-        _elements.Remove(el);
-        if (el.FadeSpeed == FadeInkSpeed.Off)
+        var deletable = _selectedElements
+            .Where(el => _elements.Contains(el) && el is not ImageElement { IsPinned: true })
+            .ToList();
+        if (deletable.Count == 0) return false;
+
+        foreach (var el in deletable)
         {
-            _undoStack.Push(new RemoveElementsAction([el]));
+            _selectedElements.Remove(el);
+            _elements.Remove(el);
+        }
+
+        var undoable = deletable.Where(el => el.FadeSpeed == FadeInkSpeed.Off).ToList();
+        if (undoable.Count > 0)
+        {
+            _undoStack.Push(new RemoveElementsAction(undoable));
             _redoStack.Clear();
         }
         InvalidateVisual();
         HistoryChanged?.Invoke();
+        SelectionChanged?.Invoke();
         return true;
     }
 
@@ -277,15 +465,17 @@ public sealed class DrawingSurface : FrameworkElement
         var hits = _elements.Where(e => e is not ImageElement && e.HitTest(point, eraserRadius)).ToList();
         if (hits.Count == 0) return false;
 
+        bool selectionModified = false;
         foreach (var hit in hits)
         {
-            if (_selectedElement == hit) _selectedElement = null;
+            if (_selectedElements.Remove(hit)) selectionModified = true;
             _elements.Remove(hit);
             if (hit.FadeSpeed == FadeInkSpeed.Off)
                 _activeEraseBatch?.Add(hit);
         }
 
         InvalidateVisual();
+        if (selectionModified) SelectionChanged?.Invoke();
         return true;
     }
 
@@ -305,9 +495,10 @@ public sealed class DrawingSurface : FrameworkElement
         var hits = _elements.Where(e => e is not ImageElement && e.HitTest(point, eraserRadius)).ToList();
         if (hits.Count == 0) return false;
 
+        bool selectionModified = false;
         foreach (var hit in hits)
         {
-            if (_selectedElement == hit) _selectedElement = null;
+            if (_selectedElements.Remove(hit)) selectionModified = true;
             _elements.Remove(hit);
         }
 
@@ -315,16 +506,24 @@ public sealed class DrawingSurface : FrameworkElement
         _redoStack.Clear();
         InvalidateVisual();
         HistoryChanged?.Invoke();
+        if (selectionModified) SelectionChanged?.Invoke();
         return true;
     }
 
     public void ClearAll()
     {
-        if (_elements.Count == 0) return;
-        _selectedElement = null;
+        var toRemove = _elements.Where(e => e is not ImageElement { IsPinned: true }).ToList();
+        if (toRemove.Count == 0) return;
+
+        bool selectionModified = false;
+        foreach (var el in toRemove)
+        {
+            if (_selectedElements.Remove(el)) selectionModified = true;
+            _elements.Remove(el);
+        }
+
         // Tinta que some fica de fora: se voltasse no Ctrl+Z, viria já vencida e nunca mais sumiria
-        var snapshot = _elements.Where(e => e.FadeSpeed == FadeInkSpeed.Off).ToList();
-        _elements.Clear();
+        var snapshot = toRemove.Where(e => e.FadeSpeed == FadeInkSpeed.Off).ToList();
         if (snapshot.Count > 0)
         {
             _undoStack.Push(new RemoveElementsAction(snapshot));
@@ -332,6 +531,7 @@ public sealed class DrawingSurface : FrameworkElement
         }
         InvalidateVisual();
         HistoryChanged?.Invoke();
+        if (selectionModified) SelectionChanged?.Invoke();
     }
 
     public void Undo()
@@ -340,10 +540,10 @@ public sealed class DrawingSurface : FrameworkElement
         var action = _undoStack.Pop();
         action.Undo(this);
         _redoStack.Push(action);
-        if (_selectedElement is not null && !_elements.Contains(_selectedElement))
-            _selectedElement = null;
+        int removedSel = _selectedElements.RemoveAll(el => !_elements.Contains(el));
         InvalidateVisual();
         HistoryChanged?.Invoke();
+        if (removedSel > 0) SelectionChanged?.Invoke();
     }
 
     public void Redo()
@@ -352,10 +552,10 @@ public sealed class DrawingSurface : FrameworkElement
         var action = _redoStack.Pop();
         action.Redo(this);
         _undoStack.Push(action);
-        if (_selectedElement is not null && !_elements.Contains(_selectedElement))
-            _selectedElement = null;
+        int removedSel = _selectedElements.RemoveAll(el => !_elements.Contains(el));
         InvalidateVisual();
         HistoryChanged?.Invoke();
+        if (removedSel > 0) SelectionChanged?.Invoke();
     }
 
     public bool TickFade(DateTime utcNow)
@@ -384,7 +584,7 @@ public sealed class DrawingSurface : FrameworkElement
 
             if (elapsed >= totalSeconds)
             {
-                if (_selectedElement == el) _selectedElement = null;
+                _selectedElements.Remove(el);
                 _elements.RemoveAt(i);
                 changed = true;
             }
@@ -445,6 +645,8 @@ public sealed class DrawingSurface : FrameworkElement
         _elements.Remove(element);
     }
 
+    internal void NotifyHistoryChanged() => HistoryChanged?.Invoke();
+
     protected override void OnRender(DrawingContext dc)
     {
         base.OnRender(dc);
@@ -470,6 +672,11 @@ public sealed class DrawingSurface : FrameworkElement
         else if (_isCapturingMouse)
         {
             dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)), null, fullRect);
+        }
+
+        if (_showGrid && _drawingsVisible)
+        {
+            RenderGrid(dc, fullRect);
         }
 
         if (_drawingsVisible)
@@ -498,8 +705,16 @@ public sealed class DrawingSurface : FrameworkElement
             else if (_previewElement is TextElement pt) RenderText(dc, pt);
 
             // Caixa de seleção e alças de redimensionamento
-            if (_selectedElement is not null && _selectedElement != _hiddenEditingElement && _elements.Contains(_selectedElement))
-                RenderSelectionOverlay(dc, _selectedElement);
+            var visibleSelected = _selectedElements
+                .Where(el => el != _hiddenEditingElement && _elements.Contains(el))
+                .ToList();
+            if (visibleSelected.Count == 1)
+                RenderSelectionOverlay(dc, visibleSelected[0]);
+            else if (visibleSelected.Count > 1)
+                RenderMultiSelectionOverlay(dc, visibleSelected);
+
+            if (_selectionMarquee is Rect marquee && !marquee.IsEmpty)
+                RenderMarquee(dc, marquee);
         }
 
         if (_highlightCursor && _cursorPosition is Point cp)
@@ -510,10 +725,56 @@ public sealed class DrawingSurface : FrameworkElement
         }
     }
 
+    private void RenderGrid(DrawingContext dc, Rect bounds)
+    {
+        if (bounds.Width <= 0 || bounds.Height <= 0) return;
+
+        Color lineColor = _boardMode switch
+        {
+            BoardMode.Whiteboard or BoardMode.SoftBeige => Color.FromArgb(36, 0x18, 0x18, 0x1B),
+            BoardMode.SoftGray or BoardMode.Blackboard => Color.FromArgb(30, 0xFF, 0xFF, 0xFF),
+            _ => Color.FromArgb(46, 0x71, 0x71, 0x7A)
+        };
+
+        var brush = new SolidColorBrush(lineColor);
+        brush.Freeze();
+        var pen = new Pen(brush, 1.0);
+        pen.Freeze();
+
+        const double step = 32.0;
+        var geo = new StreamGeometry();
+        using (var ctx = geo.Open())
+        {
+            for (double x = step; x < bounds.Width; x += step)
+            {
+                double sx = Math.Floor(x) + 0.5;
+                ctx.BeginFigure(new Point(sx, 0), false, false);
+                ctx.LineTo(new Point(sx, bounds.Height), true, false);
+            }
+            for (double y = step; y < bounds.Height; y += step)
+            {
+                double sy = Math.Floor(y) + 0.5;
+                ctx.BeginFigure(new Point(0, sy), false, false);
+                ctx.LineTo(new Point(bounds.Width, sy), true, false);
+            }
+        }
+        geo.Freeze();
+        dc.DrawGeometry(null, pen, geo);
+    }
+
     private static void RenderSelectionOverlay(DrawingContext dc, DrawingElement el)
     {
         var accentBrush = new SolidColorBrush(Color.FromRgb(0x18, 0x18, 0x1B));
         var handlePen = new Pen(accentBrush, 1.8);
+
+        if (el is ImageElement { IsPinned: true } pinnedImg)
+        {
+            var pinnedBounds = pinnedImg.GetBounds();
+            if (pinnedBounds.IsEmpty) return;
+            var pinnedPen = new Pen(new SolidColorBrush(Color.FromRgb(0x71, 0x71, 0x7A)), 1.5) { DashStyle = DashStyles.Dot };
+            dc.DrawRectangle(null, pinnedPen, pinnedBounds);
+            return;
+        }
 
         if (el is ShapeElement shape && (shape.Kind == ShapeKind.Line || shape.Kind == ShapeKind.Arrow))
         {
@@ -542,7 +803,39 @@ public sealed class DrawingSurface : FrameworkElement
         dc.DrawRectangle(Brushes.White, handlePen, new Rect(bounds.Right - 5, bounds.Bottom - 5, 10, 10));
     }
 
-    private static void RenderImage(DrawingContext dc, ImageElement el)
+    private static void RenderMultiSelectionOverlay(DrawingContext dc, List<DrawingElement> items)
+    {
+        var itemPen = new Pen(new SolidColorBrush(Color.FromArgb(140, 0x18, 0x18, 0x1B)), 1.0) { DashStyle = DashStyles.Dot };
+        var groupPen = new Pen(new SolidColorBrush(Color.FromRgb(0x18, 0x18, 0x1B)), 1.6) { DashStyle = DashStyles.Dash };
+        var groupWhitePen = new Pen(new SolidColorBrush(Color.FromArgb(180, 0xFF, 0xFF, 0xFF)), 2.8);
+
+        Rect combined = Rect.Empty;
+        foreach (var el in items)
+        {
+            var b = el.GetBounds();
+            if (b.IsEmpty) continue;
+            dc.DrawRectangle(null, itemPen, b);
+            combined = combined.IsEmpty ? b : Rect.Union(combined, b);
+        }
+
+        if (!combined.IsEmpty)
+        {
+            combined.Inflate(4, 4);
+            dc.DrawRectangle(null, groupWhitePen, combined);
+            dc.DrawRectangle(null, groupPen, combined);
+        }
+    }
+
+    private static void RenderMarquee(DrawingContext dc, Rect marquee)
+    {
+        var fill = new SolidColorBrush(Color.FromArgb(26, 0x18, 0x18, 0x1B));
+        var backPen = new Pen(new SolidColorBrush(Color.FromArgb(180, 0xFF, 0xFF, 0xFF)), 2.2);
+        var dashPen = new Pen(new SolidColorBrush(Color.FromRgb(0x18, 0x18, 0x1B)), 1.3) { DashStyle = DashStyles.Dash };
+        dc.DrawRectangle(fill, backPen, marquee);
+        dc.DrawRectangle(null, dashPen, marquee);
+    }
+
+    private void RenderImage(DrawingContext dc, ImageElement el)
     {
         var rect = el.GetBounds();
         if (el.Opacity < 0.99)
@@ -557,6 +850,20 @@ public sealed class DrawingSurface : FrameworkElement
 
         if (el.Opacity < 0.99)
             dc.Pop();
+
+        if (el.IsPinned && _showPinnedBadges)
+        {
+            var badgeRect = new Rect(rect.Left + 6, rect.Top + 6, 22, 22);
+            dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(200, 0x18, 0x18, 0x1B)), null, badgeRect, 5, 5);
+            var lockPen = new Pen(Brushes.White, 1.4);
+            // Arco do cadeado
+            var arcGeo = Geometry.Parse("M 0,4 A 3,3 0 1 1 6,4");
+            dc.PushTransform(new TranslateTransform(badgeRect.Left + 8, badgeRect.Top + 5));
+            dc.DrawGeometry(null, lockPen, arcGeo);
+            dc.Pop();
+            // Corpo do cadeado
+            dc.DrawRoundedRectangle(Brushes.White, null, new Rect(badgeRect.Left + 6.5, badgeRect.Top + 10.5, 9, 7), 1.5, 1.5);
+        }
     }
 
     private static void RenderFreehand(DrawingContext dc, FreehandElement el)

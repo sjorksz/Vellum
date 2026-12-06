@@ -15,17 +15,18 @@ public partial class App : System.Windows.Application
     private ToolbarWindow? _toolbar;
     private Forms.NotifyIcon? _trayIcon;
     private Icon? _appIcon;
+    private TrayMenuWindow? _trayMenu;
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
 
-        _singleInstanceMutex = new Mutex(true, "CanetaMagica_SingleInstance_Mutex", out bool isNew);
+        _singleInstanceMutex = new Mutex(true, "Vellum_SingleInstance_Mutex", out bool isNew);
         if (!isNew)
         {
             MessageBox.Show(
-                "A Caneta Mágica já está aberta.\nProcure o ícone de caneta azul perto do relógio do Windows (clique na setinha ^ se estiver oculto).",
-                "Caneta Mágica",
+                "O Vellum já está aberto.\nProcure o ícone de caneta perto do relógio do Windows (clique na setinha ^ se estiver oculto).",
+                "Vellum",
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
             Shutdown();
@@ -37,6 +38,8 @@ public partial class App : System.Windows.Application
         _settings = AppSettings.Load();
         ApplyTheme(_settings.IsDarkTheme);
 
+        bool startCollapsed = e.Args.Any(a => string.Equals(a, "--collapsed", StringComparison.OrdinalIgnoreCase));
+
         _overlay = new OverlayWindow();
         _overlay.Show();
 
@@ -46,7 +49,8 @@ public partial class App : System.Windows.Application
             ToggleTheme,
             ToggleDiscreetBar,
             OnHideToTray,
-            ExitApp)
+            ExitApp,
+            startCollapsed)
         {
             Owner = _overlay
         };
@@ -79,7 +83,7 @@ public partial class App : System.Windows.Application
     {
         _trayIcon?.ShowBalloonTip(
             3500,
-            "Caneta Mágica minimizada",
+            "Vellum minimizado",
             "O programa continua perto do relógio (clique na setinha ^ se não aparecer). Clique no ícone para reabrir ou sair.",
             Forms.ToolTipIcon.Info);
     }
@@ -88,30 +92,46 @@ public partial class App : System.Windows.Application
     {
         _appIcon = LoadEmbeddedIcon();
 
-        var menu = new Forms.ContextMenuStrip();
-        menu.Items.Add("Mostrar barra", null, (_, _) => ShowToolbar());
-        menu.Items.Add("Alternar tema claro/escuro", null, (_, _) =>
-        {
-            ToggleTheme();
-            _toolbar?.RefreshMenuLabels();
-        });
-        menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add("Sair da Caneta Mágica", null, (_, _) => ExitApp());
-
         _trayIcon = new Forms.NotifyIcon
         {
             Icon = _appIcon,
-            Text = "Caneta Mágica (clique para abrir, botão direito para sair)",
-            Visible = true,
-            ContextMenuStrip = menu
+            Text = "Vellum (clique para abrir, botão direito para menu)",
+            Visible = true
         };
 
-        _trayIcon.MouseClick += (_, args) =>
+        _trayIcon.MouseUp += (_, args) =>
         {
             if (args.Button == Forms.MouseButtons.Left)
                 ShowToolbar();
+            else if (args.Button == Forms.MouseButtons.Right)
+                Dispatcher.BeginInvoke(ShowTrayMenu);
         };
         _trayIcon.DoubleClick += (_, _) => ShowToolbar();
+    }
+
+    private void ShowTrayMenu()
+    {
+        if (_trayMenu is not null)
+        {
+            try { _trayMenu.Close(); } catch { }
+            _trayMenu = null;
+        }
+
+        var menu = new TrayMenuWindow(
+            _settings.IsDarkTheme,
+            ShowToolbar,
+            () =>
+            {
+                ToggleTheme();
+                _toolbar?.RefreshMenuLabels();
+            },
+            () => _toolbar?.OpenSettings(),
+            ExitApp);
+
+        menu.Closed += (_, _) => { if (_trayMenu == menu) _trayMenu = null; };
+        _trayMenu = menu;
+        menu.Show();
+        menu.Activate();
     }
 
     private void ShowToolbar()

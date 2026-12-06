@@ -9,10 +9,15 @@ public sealed class AppSettings
     public bool DiscreetBar { get; set; } = false;
     public bool AutoSaveFullScreenshot { get; set; } = true;
     public bool AllMonitors { get; set; } = false;
+    public bool StartWithWindows { get; set; } = false;
+    public ToolbarDirection ToolbarDirection { get; set; } = ToolbarDirection.Down;
     public double? ToolbarLeft { get; set; }
     public double? ToolbarTop { get; set; }
+    public double? CircleLeft { get; set; }
+    public double? CircleTop { get; set; }
+    public int SelectedQuickSlot { get; set; } = 0;
     public string ScreenshotFolder { get; set; } =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Caneta Magica");
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Vellum");
 
     public string[] QuickColorHexes { get; set; } = [.. DefaultQuickColors];
 
@@ -21,15 +26,23 @@ public sealed class AppSettings
 
     private static string SettingsPath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Vellum", "settings.json");
+
+    private static string LegacySettingsPath =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "CanetaMagica", "settings.json");
 
     public static AppSettings Load()
     {
         try
         {
-            if (File.Exists(SettingsPath))
+            string? pathToRead = File.Exists(SettingsPath)
+                ? SettingsPath
+                : (File.Exists(LegacySettingsPath) ? LegacySettingsPath : null);
+
+            if (pathToRead is not null)
             {
-                var json = File.ReadAllText(SettingsPath);
+                var json = File.ReadAllText(pathToRead);
                 var loaded = JsonSerializer.Deserialize<AppSettings>(json);
                 if (loaded is not null)
                 {
@@ -37,6 +50,9 @@ public sealed class AppSettings
                     if (loaded.QuickColorHexes is null || loaded.QuickColorHexes.Length != 4
                         || loaded.QuickColorHexes.SequenceEqual(OldDefaultQuickColors, StringComparer.OrdinalIgnoreCase))
                         loaded.QuickColorHexes = [.. DefaultQuickColors];
+
+                    if (pathToRead == LegacySettingsPath)
+                        loaded.Save();
                     return loaded;
                 }
             }

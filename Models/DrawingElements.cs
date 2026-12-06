@@ -25,6 +25,7 @@ public abstract class DrawingElement
     public abstract Rect GetBounds();
     public abstract bool HitTest(Point point, double tolerance);
     public abstract void MoveBy(Vector delta);
+    public abstract DrawingElement Clone();
 }
 
 public sealed class FreehandElement : DrawingElement
@@ -68,6 +69,20 @@ public sealed class FreehandElement : DrawingElement
     {
         for (int i = 0; i < Points.Count; i++)
             Points[i] = Points[i] + delta;
+    }
+
+    public override DrawingElement Clone()
+    {
+        var copy = new FreehandElement
+        {
+            Color = Color,
+            Thickness = Thickness,
+            Opacity = Opacity,
+            FadeSpeed = FadeSpeed,
+            IsHighlighter = IsHighlighter
+        };
+        copy.Points.AddRange(Points);
+        return copy;
     }
 
     internal static double DistanceToSegment(Point p, Point a, Point b)
@@ -151,6 +166,17 @@ public sealed class ShapeElement : DrawingElement
         Start += delta;
         End += delta;
     }
+
+    public override DrawingElement Clone() => new ShapeElement
+    {
+        Color = Color,
+        Thickness = Thickness,
+        Opacity = Opacity,
+        FadeSpeed = FadeSpeed,
+        Kind = Kind,
+        Start = Start,
+        End = End
+    };
 }
 
 public sealed class TextElement : DrawingElement
@@ -179,6 +205,19 @@ public sealed class TextElement : DrawingElement
     {
         Position += delta;
     }
+
+    public override DrawingElement Clone() => new TextElement
+    {
+        Color = Color,
+        Thickness = Thickness,
+        Opacity = Opacity,
+        FadeSpeed = FadeSpeed,
+        Position = Position,
+        Text = Text,
+        FontSize = FontSize,
+        BoxWidth = BoxWidth,
+        MeasuredSize = MeasuredSize
+    };
 }
 
 public sealed class ImageElement : DrawingElement
@@ -200,6 +239,7 @@ public sealed class ImageElement : DrawingElement
     public Point Position { get; set; }
     public double Width { get; set; }
     public double Height { get; set; }
+    public bool IsPinned { get; set; }
 
     public override Rect GetBounds() => new(Position, new Size(Math.Max(Width, 20), Math.Max(Height, 20)));
 
@@ -214,4 +254,17 @@ public sealed class ImageElement : DrawingElement
     {
         Position += delta;
     }
+
+    public override DrawingElement Clone() => new ImageElement
+    {
+        Image = Image,
+        AnimatedFrames = AnimatedFrames,
+        FrameDelaysMs = FrameDelaysMs,
+        CurrentFrameIndex = CurrentFrameIndex,
+        Opacity = Opacity,
+        Position = Position,
+        Width = Width,
+        Height = Height,
+        IsPinned = false
+    };
 }

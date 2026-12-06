@@ -29,9 +29,21 @@ public partial class OverlayWindow : Window
     // Estado de seleção, movimentação e redimensionamento
     private bool _isMovingElement;
     private bool _isResizingElement;
+    private bool _isMarqueeSelecting;
+    private bool _marqueeAdditive;
+    private List<DrawingElement> _marqueeBaseSelection = [];
+    private Point _marqueeOrigin;
     private ResizeHandle _activeHandle = ResizeHandle.None;
     private Point _dragLastPos;
     private Vector _totalMoveDelta;
+
+    // Cópia interna (Ctrl+C / Ctrl+V de desenhos)
+    private List<DrawingElement>? _copiedElements;
+    private uint _clipboardSeqAtCopy;
+    private int _pasteOffsetStep;
+
+    // Snapshot para editar cor de itens selecionados ao arrastar no seletor
+    private List<(DrawingElement El, Color OldColor)>? _colorEditSnapshot;
 
     // Snapshots para Desfazer/Refazer de redimensionamento
     private Point _resizeOldStart;
@@ -47,6 +59,14 @@ public partial class OverlayWindow : Window
     private TextBox? _activeTextBox;
     private TextElement? _editingTextElement;
     private Point _pendingTextPos;
+
+    // Barra flutuante para imagem de referência (fixar + transparência)
+    private Border? _imageControlBar;
+    private Button? _pinImageButton;
+    private Slider? _imageOpacitySlider;
+    private TextBlock? _imageOpacityText;
+    private ImageElement? _controlBarImage;
+    private bool _updatingImageBar;
 
     private readonly DispatcherTimer _cursorTimer;
     private readonly DispatcherTimer _fadeTimer;
@@ -93,6 +113,8 @@ public partial class OverlayWindow : Window
 
         _gifTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(25) };
         _gifTimer.Tick += OnGifTimerTick;
+
+        Surface.SelectionChanged += UpdateImageControlBar;
     }
 
     private IntPtr OverlayWndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -136,24 +158,146 @@ public partial class OverlayWindow : Window
     {
         CommitActiveTextEditor();
         if (tool != ActiveTool.SelectMove)
-            Surface.SelectedElement = null;
+            Surface.ClearSelection();
 
         _currentTool = tool;
         ApplyOverlayMode();
     }
 
-    public void SetColor(Color color)
+    public void BeginSelectedColorEdit()
+    {
+        if (_currentTool != ActiveTool.SelectMove) return;
+        var targets = Surface.SelectedElements
+            .Where(el => el is not ImageElement)
+            .Select(el => (el, el.Color))
+            .ToList();
+        _colorEditSnapshot = targets.Count > 0 ? targets : null;
+    }
+
+    public void EndSelectedColorEdit()
+    {
+        if (_colorEditSnapshot is null) return;
+        var changed = _colorEditSnapshot
+            .Where(t => t.El.Color != t.OldColor && t.El.FadeSpeed == FadeInkSpeed.Off)
+            .ToList();
+        if (changed.Count > 0)
+            Surface.RecordUndoAction(new ChangeColorAction(changed, changed[0].El.Color));
+        _colorEditSnapshot = null;
+    }
+
+    public void SetColor(Color color, bool commitUndo = true)
     {
         _currentColor = color;
         if (_activeTextBox is not null)
             _activeTextBox.Foreground = new SolidColorBrush(color);
+
+        if (_currentTool == ActiveTool.SelectMove && Surface.SelectedElements.Count > 0)
+        {
+            var targets = Surface.SelectedElements.Where(el => el is not ImageElement).ToList();
+            if (targets.Count > 0)
+            {
+                List<(DrawingElement El, Color OldColor)>? undoList = commitUndo ? [] : null;
+                bool anyChanged = false;
+                foreach (var el in targets)
+                {
+                    if (el.Color == color) continue;
+                    if (undoList is not null && el.FadeSpeed == FadeInkSpeed.Off)
+                        undoList.Add((el, el.Color));
+                    el.Color = color;
+                    anyChanged = true;
+                }
+                if (anyChanged)
+                {
+                    if (undoList is { Count: > 0 })
+                        Surface.RecordUndoAction(new ChangeColorAction(undoList, color));
+                    else
+                        Surface.InvalidateVisual();
+                }
+            }
+        }
     }
 
     public void SetStrokeSizeIndex(int index)
     {
         _strokeSizeIndex = Math.Clamp(index, 0, StrokeSizes.Values.Length - 1);
+        double newThickness = StrokeSizes.GetThickness(_strokeSizeIndex);
+        double newFontSize = GetFontSizeForStroke(_strokeSizeIndex);
+
         if (_activeTextBox is not null)
-            _activeTextBox.FontSize = GetFontSizeForStroke(_strokeSizeIndex);
+            _activeTextBox.FontSize = newFontSize;
+
+        if (_currentTool == ActiveTool.SelectMove && Surface.SelectedElements.Count > 0)
+        {
+            var targets = Surface.SelectedElements.Where(el => el is not ImageElement).ToList();
+            if (targets.Count > 0)
+            {
+                var undoList = new List<(DrawingElement El, double OldThickness, double OldFontSize)>();
+                bool anyChanged = false;
+                foreach (var el in targets)
+                {
+                    if (el is TextElement t)
+                    {
+                        if (Math.Abs(t.FontSize - newFontSize) < 0.1) continue;
+                        if (el.FadeSpeed == FadeInkSpeed.Off)
+                            undoList.Add((el, el.Thickness, t.FontSize));
+                        t.FontSize = newFontSize;
+                        anyChanged = true;
+                    }
+                    else
+                    {
+                        if (Math.Abs(el.Thickness - newThickness) < 0.1) continue;
+                        if (el.FadeSpeed == FadeInkSpeed.Off)
+                            undoList.Add((el, el.Thickness, 0));
+                        el.Thickness = newThickness;
+                        anyChanged = true;
+                    }
+                }
+                if (anyChanged)
+                {
+                    if (undoList.Count > 0)
+                        Surface.RecordUndoAction(new ChangeSizeAction(undoList, newThickness, newFontSize));
+                    else
+                        Surface.InvalidateVisual();
+                }
+            }
+        }
+    }
+
+    public bool CopySelectedElements()
+    {
+        if (_currentTool != ActiveTool.SelectMove || Surface.SelectedElements.Count == 0)
+            return false;
+
+        _copiedElements = Surface.SelectedElements.Select(el => el.Clone()).ToList();
+        _clipboardSeqAtCopy = NativeMethods.GetClipboardSequenceNumber();
+        _pasteOffsetStep = 0;
+        return true;
+    }
+
+    public bool SmartPaste()
+    {
+        if (_copiedElements is { Count: > 0 }
+            && NativeMethods.GetClipboardSequenceNumber() == _clipboardSeqAtCopy)
+        {
+            _pasteOffsetStep++;
+            var offset = new Vector(18 * _pasteOffsetStep, 18 * _pasteOffsetStep);
+            var clones = _copiedElements.Select(el =>
+            {
+                var c = el.Clone();
+                c.MoveBy(offset);
+                return c;
+            }).ToList();
+
+            Surface.DrawingsVisible = true;
+            Surface.CommitElements(clones);
+            Surface.SetSelection(clones);
+
+            if (clones.OfType<ImageElement>().Any(img => img.IsAnimated) && !_gifTimer.IsEnabled)
+                _gifTimer.Start();
+            return true;
+        }
+
+        return PasteImageFromClipboard();
     }
 
     public void SetFadeSpeed(FadeInkSpeed speed) => _fadeSpeed = speed;
@@ -165,10 +309,16 @@ public partial class OverlayWindow : Window
         ApplyOverlayMode();
     }
 
+    public void SetGridVisible(bool visible)
+    {
+        Surface.ShowGrid = visible;
+    }
+
     public void SetDrawingsVisible(bool visible)
     {
         if (!visible) CommitActiveTextEditor();
         Surface.DrawingsVisible = visible;
+        UpdateImageControlBar();
     }
 
     private static double GetFontSizeForStroke(int idx)
@@ -185,6 +335,8 @@ public partial class OverlayWindow : Window
 
         Surface.IsCapturingMouse = !isPassThrough;
         Surface.HighlightCursor = _currentTool == ActiveTool.CursorHighlight;
+        Surface.ShowPinnedBadges = _currentTool == ActiveTool.SelectMove;
+        UpdateImageControlBar();
 
         if (Surface.HighlightCursor)
             _cursorTimer.Start();
@@ -286,9 +438,15 @@ public partial class OverlayWindow : Window
                 e.Handled = true;
                 return;
             }
+            if (e.Key == Key.C)
+            {
+                if (CopySelectedElements())
+                    e.Handled = true;
+                return;
+            }
             if (e.Key == Key.V)
             {
-                if (PasteImageFromClipboard())
+                if (SmartPaste())
                     e.Handled = true;
                 return;
             }
@@ -316,6 +474,10 @@ public partial class OverlayWindow : Window
 
     private void OnOverlayMouseDown(object sender, MouseButtonEventArgs e)
     {
+        // Se clicou na barra de controle da imagem de referência (Fixar / Transparência), não intercepta
+        if (_imageControlBar is not null && e.OriginalSource is DependencyObject barDep && IsDescendantOf(barDep, _imageControlBar))
+            return;
+
         // Se clicou dentro da caixa de texto ativa, não intercepta
         if (_activeTextBox is not null)
         {
@@ -338,31 +500,75 @@ public partial class OverlayWindow : Window
         // Modo Selecionar e Mover/Redimensionar/Editar
         if (_currentTool == ActiveTool.SelectMove)
         {
-            // 1. Verifica se clicou em uma alça de redimensionamento do item já selecionado
-            var handle = Surface.HitTestResizeHandle(pos);
-            if (handle != ResizeHandle.None && Surface.SelectedElement is not null)
+            bool shiftDown = NativeMethods.IsKeyDown(NativeMethods.VK_SHIFT);
+
+            // 1. Verifica se clicou em uma alça de redimensionamento do item único já selecionado
+            if (!shiftDown)
             {
-                BeginResize(Surface.SelectedElement, handle, pos);
-                return;
+                var handle = Surface.HitTestResizeHandle(pos);
+                if (handle != ResizeHandle.None && Surface.SelectedElement is not null)
+                {
+                    BeginResize(Surface.SelectedElement, handle, pos);
+                    return;
+                }
             }
 
             // 2. Verifica se clicou em algum elemento
             var hit = Surface.HitTestTopmost(pos);
-            Surface.SelectedElement = hit;
+
+            if (shiftDown)
+            {
+                if (hit is not null && hit is not ImageElement { IsPinned: true })
+                {
+                    Surface.ToggleSelection(hit);
+                    return;
+                }
+
+                // Shift + arrastar no vazio (ou sobre imagem fixada): caixa de seleção somando à seleção atual
+                _isMarqueeSelecting = true;
+                _marqueeAdditive = true;
+                _marqueeOrigin = pos;
+                _marqueeBaseSelection = [.. Surface.SelectedElements];
+                Surface.SelectionMarquee = new Rect(pos, pos);
+                CaptureMouse();
+                return;
+            }
+
+            if (hit is null)
+            {
+                // Arrastar no vazio: caixa de seleção múltipla
+                Surface.ClearSelection();
+                _isMarqueeSelecting = true;
+                _marqueeAdditive = false;
+                _marqueeOrigin = pos;
+                _marqueeBaseSelection = [];
+                Surface.SelectionMarquee = new Rect(pos, pos);
+                CaptureMouse();
+                return;
+            }
 
             if (hit is TextElement textEl && e.ClickCount == 2)
             {
+                Surface.SelectedElement = textEl;
                 OpenTextEditor(textEl.Position, existingElement: textEl);
                 return;
             }
 
-            if (hit is not null)
+            if (hit is ImageElement { IsPinned: true })
             {
-                _isMovingElement = true;
-                _dragLastPos = pos;
-                _totalMoveDelta = new Vector(0, 0);
-                CaptureMouse();
+                // Imagem fixada pode ser selecionada para destravar ou mudar opacidade, mas não arrastada
+                Surface.SelectedElement = hit;
+                return;
             }
+
+            // Se clicou em item que já faz parte de uma seleção múltipla, mantém o grupo para arrastar junto
+            if (!Surface.IsSelected(hit))
+                Surface.SelectedElement = hit;
+
+            _isMovingElement = true;
+            _dragLastPos = pos;
+            _totalMoveDelta = new Vector(0, 0);
+            CaptureMouse();
             return;
         }
 
@@ -420,13 +626,37 @@ public partial class OverlayWindow : Window
         var pos = e.GetPosition(Surface);
         _lastMousePos = pos;
 
-        if (_isMovingElement && Surface.SelectedElement is not null)
+        if (_isMarqueeSelecting)
+        {
+            var rect = new Rect(_marqueeOrigin, pos);
+            Surface.SelectionMarquee = rect;
+            var inside = Surface.HitTestRect(rect);
+            if (_marqueeAdditive)
+            {
+                var combined = new List<DrawingElement>(_marqueeBaseSelection);
+                foreach (var el in inside)
+                    if (!combined.Contains(el)) combined.Add(el);
+                Surface.SetSelection(combined);
+            }
+            else
+            {
+                Surface.SetSelection(inside);
+            }
+            return;
+        }
+
+        if (_isMovingElement && Surface.SelectedElements.Count > 0)
         {
             Vector delta = pos - _dragLastPos;
             _dragLastPos = pos;
             _totalMoveDelta += delta;
-            Surface.SelectedElement.MoveBy(delta);
+            foreach (var el in Surface.SelectedElements)
+            {
+                if (el is ImageElement { IsPinned: true }) continue;
+                el.MoveBy(delta);
+            }
             Surface.InvalidateVisual();
+            RepositionImageControlBar();
             return;
         }
 
@@ -434,6 +664,7 @@ public partial class OverlayWindow : Window
         {
             ApplyResize(Surface.SelectedElement, pos);
             Surface.InvalidateVisual();
+            RepositionImageControlBar();
             return;
         }
 
@@ -459,12 +690,27 @@ public partial class OverlayWindow : Window
 
     private void OnOverlayMouseUp(object sender, MouseButtonEventArgs e)
     {
+        if (_isMarqueeSelecting)
+        {
+            _isMarqueeSelecting = false;
+            Surface.SelectionMarquee = null;
+            _marqueeBaseSelection.Clear();
+            ReleaseMouseCapture();
+            return;
+        }
+
         if (_isMovingElement)
         {
             _isMovingElement = false;
             ReleaseMouseCapture();
-            if (Surface.SelectedElement is { FadeSpeed: FadeInkSpeed.Off } && _totalMoveDelta.Length > 0.5)
-                Surface.RecordUndoAction(new MoveElementAction(Surface.SelectedElement, _totalMoveDelta));
+            if (_totalMoveDelta.Length > 0.5)
+            {
+                var moved = Surface.SelectedElements
+                    .Where(el => el.FadeSpeed == FadeInkSpeed.Off && el is not ImageElement { IsPinned: true })
+                    .ToList();
+                if (moved.Count > 0)
+                    Surface.RecordUndoAction(new MoveElementsAction(moved, _totalMoveDelta));
+            }
             return;
         }
 
@@ -724,6 +970,164 @@ public partial class OverlayWindow : Window
 
         if (imgEl.IsAnimated && !_gifTimer.IsEnabled)
             _gifTimer.Start();
+    }
+
+    // --- Barra flutuante de imagem de referência (fixar + transparência) ---
+    private void UpdateImageControlBar()
+    {
+        if (_currentTool != ActiveTool.SelectMove
+            || !Surface.DrawingsVisible
+            || Surface.SelectedElement is not ImageElement img)
+        {
+            if (_imageControlBar is not null)
+            {
+                EditorCanvas.Children.Remove(_imageControlBar);
+                _imageControlBar = null;
+                _controlBarImage = null;
+            }
+            return;
+        }
+
+        _controlBarImage = img;
+
+        if (_imageControlBar is null)
+        {
+            _pinImageButton = new Button
+            {
+                Padding = new Thickness(8, 3, 8, 3),
+                FontFamily = new FontFamily("Segoe UI"),
+                FontSize = 11.5,
+                FontWeight = FontWeights.SemiBold,
+                Cursor = Cursors.Hand,
+                BorderThickness = new Thickness(1),
+                ToolTip = "Trava a imagem no lugar para não mover nem apagar sem querer"
+            };
+            _pinImageButton.Click += (_, _) =>
+            {
+                if (_controlBarImage is null) return;
+                _controlBarImage.IsPinned = !_controlBarImage.IsPinned;
+                SyncImageControlBarValues();
+                Surface.InvalidateVisual();
+                Surface.NotifyHistoryChanged();
+            };
+
+            var sep = new Border
+            {
+                Width = 1,
+                Height = 16,
+                Margin = new Thickness(8, 0, 8, 0),
+                Background = new SolidColorBrush(Color.FromRgb(0x3F, 0x3F, 0x46))
+            };
+
+            var opLabel = new TextBlock
+            {
+                Text = "Opacidade",
+                Foreground = new SolidColorBrush(Color.FromRgb(0xD4, 0xD4, 0xD8)),
+                FontFamily = new FontFamily("Segoe UI"),
+                FontSize = 11,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 6, 0)
+            };
+
+            _imageOpacitySlider = new Slider
+            {
+                Minimum = 0.15,
+                Maximum = 1.0,
+                Width = 82,
+                VerticalAlignment = VerticalAlignment.Center,
+                IsMoveToPointEnabled = true,
+                Cursor = Cursors.Hand
+            };
+            _imageOpacitySlider.ValueChanged += (_, args) =>
+            {
+                if (_updatingImageBar || _controlBarImage is null) return;
+                _controlBarImage.Opacity = args.NewValue;
+                if (_imageOpacityText is not null)
+                    _imageOpacityText.Text = $"{(int)Math.Round(args.NewValue * 100)}%";
+                Surface.InvalidateVisual();
+            };
+
+            _imageOpacityText = new TextBlock
+            {
+                Foreground = Brushes.White,
+                FontFamily = new FontFamily("Segoe UI"),
+                FontSize = 11,
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center,
+                Width = 34,
+                TextAlignment = TextAlignment.Right,
+                Margin = new Thickness(4, 0, 0, 0)
+            };
+
+            var panel = new StackPanel { Orientation = Orientation.Horizontal };
+            panel.Children.Add(_pinImageButton);
+            panel.Children.Add(sep);
+            panel.Children.Add(opLabel);
+            panel.Children.Add(_imageOpacitySlider);
+            panel.Children.Add(_imageOpacityText);
+
+            _imageControlBar = new Border
+            {
+                Background = new SolidColorBrush(Color.FromArgb(235, 0x18, 0x18, 0x1B)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(0x52, 0x52, 0x5B)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(8, 5, 8, 5),
+                Child = panel
+            };
+
+            EditorCanvas.Children.Add(_imageControlBar);
+        }
+
+        SyncImageControlBarValues();
+        RepositionImageControlBar();
+    }
+
+    private void SyncImageControlBarValues()
+    {
+        if (_controlBarImage is null) return;
+        _updatingImageBar = true;
+
+        if (_pinImageButton is not null)
+        {
+            if (_controlBarImage.IsPinned)
+            {
+                _pinImageButton.Content = "Fixada";
+                _pinImageButton.Background = Brushes.White;
+                _pinImageButton.Foreground = new SolidColorBrush(Color.FromRgb(0x18, 0x18, 0x1B));
+                _pinImageButton.BorderBrush = Brushes.White;
+            }
+            else
+            {
+                _pinImageButton.Content = "Fixar";
+                _pinImageButton.Background = new SolidColorBrush(Color.FromRgb(0x27, 0x27, 0x2A));
+                _pinImageButton.Foreground = Brushes.White;
+                _pinImageButton.BorderBrush = new SolidColorBrush(Color.FromRgb(0x52, 0x52, 0x5B));
+            }
+        }
+
+        if (_imageOpacitySlider is not null)
+            _imageOpacitySlider.Value = Math.Clamp(_controlBarImage.Opacity, 0.15, 1.0);
+        if (_imageOpacityText is not null)
+            _imageOpacityText.Text = $"{(int)Math.Round(_controlBarImage.Opacity * 100)}%";
+
+        _updatingImageBar = false;
+    }
+
+    private void RepositionImageControlBar()
+    {
+        if (_imageControlBar is null || _controlBarImage is null) return;
+        var b = _controlBarImage.GetBounds();
+        double barW = 275;
+        double barH = 34;
+
+        double left = Math.Clamp(b.Left, 8, Math.Max(8, Surface.ActualWidth - barW - 8));
+        double top = b.Top - barH - 8;
+        if (top < 8)
+            top = Math.Min(Surface.ActualHeight - barH - 8, b.Bottom + 8);
+
+        Canvas.SetLeft(_imageControlBar, left);
+        Canvas.SetTop(_imageControlBar, top);
     }
 
     // --- Editor de texto direto na tela ---

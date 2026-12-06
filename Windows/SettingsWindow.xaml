@@ -1,130 +1,406 @@
 <Window x:Class="CanetaMagica.Windows.SettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Configurações — Caneta Mágica"
-        Width="440"
+        Title="Configurações — Vellum"
+        Width="500"
         SizeToContent="Height"
         WindowStartupLocation="CenterScreen"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
         ResizeMode="NoResize"
         Topmost="True"
-        Background="{DynamicResource MenuBgBrush}"
-        Foreground="{DynamicResource MenuTextBrush}">
-    <StackPanel Margin="20">
-        <TextBlock Text="Configurações"
-                   FontFamily="Segoe UI"
-                   FontSize="18"
-                   FontWeight="SemiBold"
-                   Margin="0,0,0,14"/>
+        PreviewKeyDown="Window_PreviewKeyDown">
 
-        <!-- Aparência -->
-        <TextBlock Text="Aparência"
-                   FontFamily="Segoe UI"
-                   FontSize="12.5"
-                   FontWeight="SemiBold"
-                   Foreground="{DynamicResource SubArrowBrush}"
-                   Margin="0,0,0,8"/>
+    <Window.Resources>
+        <!-- Switch moderno em pílula (100% P&B seguindo o tema) -->
+        <Style x:Key="ToggleSwitchStyle" TargetType="CheckBox">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Grid Width="40" Height="22">
+                            <Border x:Name="Track"
+                                    CornerRadius="11"
+                                    Background="{DynamicResource BarDividerBrush}"
+                                    BorderBrush="{DynamicResource BarBorderBrush}"
+                                    BorderThickness="1"/>
+                            <Border x:Name="Thumb"
+                                    Width="16" Height="16"
+                                    CornerRadius="8"
+                                    HorizontalAlignment="Left"
+                                    VerticalAlignment="Center"
+                                    Margin="3,0,0,0"
+                                    Background="{DynamicResource MenuTextBrush}"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Track" Property="Background" Value="{DynamicResource ButtonActiveBrush}"/>
+                                <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource ButtonActiveBrush}"/>
+                                <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right"/>
+                                <Setter TargetName="Thumb" Property="Margin" Value="0,0,3,0"/>
+                                <Setter TargetName="Thumb" Property="Background" Value="{DynamicResource ButtonActiveIconBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Track" Property="Opacity" Value="0.88"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
 
-        <CheckBox x:Name="ChkDarkTheme"
-                  Content="Usar tema escuro"
-                  Foreground="{DynamicResource MenuTextBrush}"
-                  FontFamily="Segoe UI"
-                  FontSize="13"
-                  Margin="0,0,0,8"
-                  Checked="ChkDarkTheme_Changed"
-                  Unchecked="ChkDarkTheme_Changed"/>
+        <!-- Botão segmentado para direção da barra -->
+        <Style x:Key="SegmentBtnStyle" TargetType="RadioButton">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="FontFamily" Value="Segoe UI"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="Foreground" Value="{DynamicResource MenuTextBrush}"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="6"
+                                Padding="8,0">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource MenuHoverBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ButtonActiveBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource ButtonActiveIconBrush}"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
 
-        <CheckBox x:Name="ChkDiscreetBar"
-                  Content="Barra discreta (fica transparente quando o mouse sai de cima)"
-                  Foreground="{DynamicResource MenuTextBrush}"
-                  FontFamily="Segoe UI"
-                  FontSize="13"
-                  Margin="0,0,0,16"
-                  Checked="ChkDiscreetBar_Changed"
-                  Unchecked="ChkDiscreetBar_Changed"/>
+        <!-- Botão primário arredondado -->
+        <Style x:Key="PrimaryBtnStyle" TargetType="Button">
+            <Setter Property="Background" Value="{DynamicResource ButtonActiveBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource ButtonActiveIconBrush}"/>
+            <Setter Property="FontFamily" Value="Segoe UI"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Padding" Value="14,7"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="8"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.86"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
 
-        <!-- Monitores -->
-        <TextBlock Text="Monitores"
-                   FontFamily="Segoe UI"
-                   FontSize="12.5"
-                   FontWeight="SemiBold"
-                   Foreground="{DynamicResource SubArrowBrush}"
-                   Margin="0,0,0,8"/>
+        <!-- Botão secundário arredondado -->
+        <Style x:Key="SecondaryBtnStyle" TargetType="Button">
+            <Setter Property="Background" Value="{DynamicResource ButtonHoverBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource MenuTextBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BarBorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="FontFamily" Value="Segoe UI"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="Padding" Value="13,7"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.82"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
 
-        <CheckBox x:Name="ChkAllMonitors"
-                  Content="Desenhar em todos os monitores (desligado: só no monitor da barra)"
-                  Foreground="{DynamicResource MenuTextBrush}"
-                  FontFamily="Segoe UI"
-                  FontSize="13"
-                  Margin="0,0,0,16"
-                  Checked="ChkAllMonitors_Changed"
-                  Unchecked="ChkAllMonitors_Changed"/>
+        <!-- Botão de fechar discreto no cabeçalho -->
+        <Style x:Key="CloseIconBtnStyle" TargetType="Button">
+            <Setter Property="Width" Value="28"/>
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource SubArrowBrush}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="7">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource MenuHoverBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource MenuTextBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
 
-        <!-- Prints -->
-        <TextBlock Text="Pasta padrão de prints"
-                   FontFamily="Segoe UI"
-                   FontSize="12.5"
-                   FontWeight="SemiBold"
-                   Foreground="{DynamicResource SubArrowBrush}"
-                   Margin="0,0,0,6"/>
+    <Border Margin="14"
+            CornerRadius="14"
+            Background="{DynamicResource MenuBgBrush}"
+            BorderBrush="{DynamicResource BarBorderBrush}"
+            BorderThickness="1">
+        <Border.Effect>
+            <DropShadowEffect Color="#000000" Opacity="0.32" BlurRadius="22" ShadowDepth="6"/>
+        </Border.Effect>
 
-        <Grid Margin="0,0,0,10">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
-            <TextBox x:Name="TxtFolder"
-                     IsReadOnly="True"
-                     Padding="8,6"
-                     FontFamily="Segoe UI"
-                     FontSize="12.5"
-                     Background="{DynamicResource ButtonHoverBrush}"
-                     Foreground="{DynamicResource MenuTextBrush}"
-                     BorderBrush="{DynamicResource BarBorderBrush}"
-                     BorderThickness="1"/>
-            <Button Grid.Column="1"
-                    Content="Escolher..."
-                    Margin="8,0,0,0"
-                    Padding="12,6"
-                    Background="{DynamicResource ButtonActiveBrush}"
-                    Foreground="{DynamicResource ButtonActiveIconBrush}"
-                    BorderThickness="0"
-                    FontFamily="Segoe UI"
-                    FontSize="12.5"
-                    FontWeight="SemiBold"
-                    Cursor="Hand"
-                    Click="ChooseFolder_Click"/>
-        </Grid>
+        <StackPanel>
+            <!-- Cabeçalho integrado ao tema (arrastável) -->
+            <Border Padding="20,16,14,14"
+                    BorderBrush="{DynamicResource BarDividerBrush}"
+                    BorderThickness="0,0,0,1"
+                    Background="Transparent"
+                    MouseLeftButtonDown="Header_MouseLeftButtonDown">
+                <Grid>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Ellipse Width="24" Height="24" Margin="0,0,10,0">
+                            <Ellipse.Fill>
+                                <ImageBrush ImageSource="/Assets/logo_round.png" Stretch="UniformToFill"/>
+                            </Ellipse.Fill>
+                        </Ellipse>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Configurações"
+                                       FontFamily="Segoe UI"
+                                       FontSize="15.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource MenuTextBrush}"/>
+                        </StackPanel>
+                    </StackPanel>
 
-        <CheckBox x:Name="ChkAutoSaveFull"
-                  Content="Salvar automaticamente ao tirar print da tela inteira"
-                  Foreground="{DynamicResource MenuTextBrush}"
-                  FontFamily="Segoe UI"
-                  FontSize="13"
-                  Margin="0,0,0,18"
-                  Checked="ChkAutoSaveFull_Changed"
-                  Unchecked="ChkAutoSaveFull_Changed"/>
+                    <Button Style="{StaticResource CloseIconBtnStyle}"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center"
+                            ToolTip="Fechar (Esc)"
+                            Click="Close_Click">
+                        <Path Width="10" Height="10" Stretch="Uniform"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                              StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                              Data="M 1,1 L 9,9 M 9,1 L 1,9"/>
+                    </Button>
+                </Grid>
+            </Border>
 
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-            <Button Content="Abrir pasta de prints"
-                    Padding="12,6"
-                    Margin="0,0,8,0"
-                    Background="{DynamicResource ButtonHoverBrush}"
-                    Foreground="{DynamicResource MenuTextBrush}"
-                    BorderThickness="0"
-                    FontFamily="Segoe UI"
-                    FontSize="12.5"
-                    Cursor="Hand"
-                    Click="OpenFolder_Click"/>
-            <Button Content="Fechar"
-                    Padding="16,6"
-                    Background="{DynamicResource ButtonActiveBrush}"
-                    Foreground="{DynamicResource ButtonActiveIconBrush}"
-                    BorderThickness="0"
-                    FontFamily="Segoe UI"
-                    FontSize="12.5"
-                    FontWeight="SemiBold"
-                    Cursor="Hand"
-                    Click="Close_Click"/>
+            <!-- Conteúdo -->
+            <StackPanel Margin="20,16,20,16">
+                <!-- APARÊNCIA E BARRA -->
+                <TextBlock Text="APARÊNCIA E BARRA"
+                           FontFamily="Segoe UI"
+                           FontSize="11"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource SubArrowBrush}"
+                           Margin="0,0,0,10"/>
+
+                <!-- Tema escuro -->
+                <Grid Margin="0,0,0,12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Margin="0,0,14,0">
+                        <TextBlock Text="Tema escuro"
+                                   FontFamily="Segoe UI" FontSize="13" FontWeight="Medium"
+                                   Foreground="{DynamicResource MenuTextBrush}"/>
+                        <TextBlock Text="Usa fundo escuro na barra, menus e janelas"
+                                   FontFamily="Segoe UI" FontSize="11.5"
+                                   Foreground="{DynamicResource SubArrowBrush}" TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <CheckBox x:Name="ChkDarkTheme" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}"
+                              Checked="ChkDarkTheme_Changed" Unchecked="ChkDarkTheme_Changed"/>
+                </Grid>
+
+                <!-- Barra discreta -->
+                <Grid Margin="0,0,0,12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Margin="0,0,14,0">
+                        <TextBlock Text="Barra discreta"
+                                   FontFamily="Segoe UI" FontSize="13" FontWeight="Medium"
+                                   Foreground="{DynamicResource MenuTextBrush}"/>
+                        <TextBlock Text="Fica semitransparente quando o mouse sai de cima"
+                                   FontFamily="Segoe UI" FontSize="11.5"
+                                   Foreground="{DynamicResource SubArrowBrush}" TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <CheckBox x:Name="ChkDiscreetBar" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}"
+                              Checked="ChkDiscreetBar_Changed" Unchecked="ChkDiscreetBar_Changed"/>
+                </Grid>
+
+                <!-- Direção de abertura da barra -->
+                <StackPanel Margin="0,2,0,16">
+                    <TextBlock Text="Direção de abertura da barra"
+                               FontFamily="Segoe UI" FontSize="13" FontWeight="Medium"
+                               Foreground="{DynamicResource MenuTextBrush}"/>
+                    <TextBlock Text="Para qual lado os botões abrem ao clicar na bolinha"
+                               FontFamily="Segoe UI" FontSize="11.5"
+                               Foreground="{DynamicResource SubArrowBrush}" Margin="0,1,0,8"/>
+
+                    <Border Background="{DynamicResource ButtonHoverBrush}"
+                            BorderBrush="{DynamicResource BarBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="3">
+                        <UniformGrid Rows="1" Columns="4">
+                            <RadioButton x:Name="DirDown" GroupName="BarDir" Style="{StaticResource SegmentBtnStyle}"
+                                         Content="↓ Baixo" Tag="Down" Checked="Direction_Checked"/>
+                            <RadioButton x:Name="DirUp" GroupName="BarDir" Style="{StaticResource SegmentBtnStyle}"
+                                         Content="↑ Cima" Tag="Up" Checked="Direction_Checked"/>
+                            <RadioButton x:Name="DirLeft" GroupName="BarDir" Style="{StaticResource SegmentBtnStyle}"
+                                         Content="← Esquerda" Tag="Left" Checked="Direction_Checked"/>
+                            <RadioButton x:Name="DirRight" GroupName="BarDir" Style="{StaticResource SegmentBtnStyle}"
+                                         Content="→ Direita" Tag="Right" Checked="Direction_Checked"/>
+                        </UniformGrid>
+                    </Border>
+                </StackPanel>
+
+                <Border Height="1" Background="{DynamicResource BarDividerBrush}" Margin="0,0,0,14"/>
+
+                <!-- MONITORES E SISTEMA -->
+                <TextBlock Text="MONITORES E SISTEMA"
+                           FontFamily="Segoe UI"
+                           FontSize="11"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource SubArrowBrush}"
+                           Margin="0,0,0,10"/>
+
+                <!-- Todos os monitores -->
+                <Grid Margin="0,0,0,12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Margin="0,0,14,0">
+                        <TextBlock Text="Desenhar em todos os monitores"
+                                   FontFamily="Segoe UI" FontSize="13" FontWeight="Medium"
+                                   Foreground="{DynamicResource MenuTextBrush}"/>
+                        <TextBlock Text="Desligado: desenha só no monitor onde a barra está"
+                                   FontFamily="Segoe UI" FontSize="11.5"
+                                   Foreground="{DynamicResource SubArrowBrush}" TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <CheckBox x:Name="ChkAllMonitors" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}"
+                              Checked="ChkAllMonitors_Changed" Unchecked="ChkAllMonitors_Changed"/>
+                </Grid>
+
+                <!-- Iniciar com o Windows -->
+                <Grid Margin="0,0,0,16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Margin="0,0,14,0">
+                        <TextBlock Text="Iniciar com o Windows"
+                                   FontFamily="Segoe UI" FontSize="13" FontWeight="Medium"
+                                   Foreground="{DynamicResource MenuTextBrush}"/>
+                        <TextBlock Text="Abre automaticamente no modo retraído ao ligar o PC"
+                                   FontFamily="Segoe UI" FontSize="11.5"
+                                   Foreground="{DynamicResource SubArrowBrush}" TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <CheckBox x:Name="ChkStartWithWindows" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}"
+                              Checked="ChkStartWithWindows_Changed" Unchecked="ChkStartWithWindows_Changed"/>
+                </Grid>
+
+                <Border Height="1" Background="{DynamicResource BarDividerBrush}" Margin="0,0,0,14"/>
+
+                <!-- PRINTS -->
+                <TextBlock Text="PRINTS"
+                           FontFamily="Segoe UI"
+                           FontSize="11"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource SubArrowBrush}"
+                           Margin="0,0,0,8"/>
+
+                <Grid Margin="0,0,0,12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Border Background="{DynamicResource ButtonHoverBrush}"
+                            BorderBrush="{DynamicResource BarBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="10,7">
+                        <TextBlock x:Name="TxtFolder"
+                                   FontFamily="Segoe UI"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource MenuTextBrush}"
+                                   TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center"/>
+                    </Border>
+                    <Button Grid.Column="1"
+                            Content="Escolher..."
+                            Style="{StaticResource SecondaryBtnStyle}"
+                            Margin="8,0,0,0"
+                            Click="ChooseFolder_Click"/>
+                </Grid>
+
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Margin="0,0,14,0">
+                        <TextBlock Text="Salvar print de tela inteira automaticamente"
+                                   FontFamily="Segoe UI" FontSize="13" FontWeight="Medium"
+                                   Foreground="{DynamicResource MenuTextBrush}"/>
+                        <TextBlock Text="Guarda um arquivo na pasta além de copiar para colar"
+                                   FontFamily="Segoe UI" FontSize="11.5"
+                                   Foreground="{DynamicResource SubArrowBrush}" TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <CheckBox x:Name="ChkAutoSaveFull" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}"
+                              Checked="ChkAutoSaveFull_Changed" Unchecked="ChkAutoSaveFull_Changed"/>
+                </Grid>
+            </StackPanel>
+
+            <!-- Rodapé -->
+            <Border Padding="20,12,20,14"
+                    BorderBrush="{DynamicResource BarDividerBrush}"
+                    BorderThickness="0,1,0,0">
+                <Grid>
+                    <Button Content="Abrir pasta de prints"
+                            Style="{StaticResource SecondaryBtnStyle}"
+                            HorizontalAlignment="Left"
+                            Click="OpenFolder_Click"/>
+                    <Button Content="Concluir"
+                            Style="{StaticResource PrimaryBtnStyle}"
+                            HorizontalAlignment="Right"
+                            MinWidth="86"
+                            Click="Close_Click"/>
+                </Grid>
+            </Border>
         </StackPanel>
-    </StackPanel>
+    </Border>
 </Window>

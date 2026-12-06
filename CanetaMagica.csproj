@@ -7,7 +7,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
-    <AssemblyName>CanetaMagica</AssemblyName>
+    <AssemblyName>Vellum</AssemblyName>
+    <Product>Vellum</Product>
+    <Version>1.1.0</Version>
     <RootNamespace>CanetaMagica</RootNamespace>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>

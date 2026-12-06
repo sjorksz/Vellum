@@ -75,7 +75,7 @@ public partial class CaptureToastWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"Não foi possível salvar o print:\n{ex.Message}", "Caneta Mágica", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show($"Não foi possível salvar o print:\n{ex.Message}", "Vellum", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 

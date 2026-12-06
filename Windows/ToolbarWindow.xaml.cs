@@ -33,6 +33,10 @@ public partial class ToolbarWindow : Window
     private bool _isCollapsed;
     private BoardMode _boardMode = BoardMode.None;
     private BoardMode _savedBoardMode = BoardMode.None;
+    private bool _showGrid;
+    private bool _savedShowGrid;
+    private ToolbarDirection _direction = ToolbarDirection.Down;
+    private readonly List<UIElement> _originalToolOrder = [];
 
     private bool _isDraggingHandle;
     private bool _didDragMove;
@@ -51,9 +55,13 @@ public partial class ToolbarWindow : Window
         Action onToggleTheme,
         Action onToggleDiscreet,
         Action onHideToTray,
-        Action onExitApp)
+        Action onExitApp,
+        bool startCollapsed = false)
     {
         InitializeComponent();
+
+        foreach (UIElement child in ToolsPanel.Children)
+            _originalToolOrder.Add(child);
 
         _overlay = overlay;
         _settings = settings;
@@ -63,7 +71,7 @@ public partial class ToolbarWindow : Window
         _onExitApp = onExitApp;
 
         SourceInitialized += (_, _) => NativeMethods.SetToolWindow(this);
-        // Loaded: o SizeToContent já calculou a altura (no SourceInitialized ela ainda é 0)
+        // Loaded + ContentRendered: garante que o tamanho da barra já foi medido antes de posicionar a bolinha
         Loaded += (_, _) =>
         {
             RestoreOrDefaultPosition();
@@ -71,9 +79,16 @@ public partial class ToolbarWindow : Window
             _overlay.AllMonitors = _settings.AllMonitors;
             _overlay.SyncBounds();
         };
+        ContentRendered += (_, _) =>
+        {
+            RestoreOrDefaultPosition();
+            _overlay.SyncBounds();
+        };
 
         PopColorPicker.Closed += (_, _) =>
         {
+            if (_draggingSv || _draggingHue)
+                _overlay.EndSelectedColorEdit();
             _draggingSv = _draggingHue = false;
             _settings.Save();
         };
@@ -90,12 +105,24 @@ public partial class ToolbarWindow : Window
 
         LoadQuickColorsFromSettings();
         BuildColorPalette();
-        SelectQuickSlot(0);
+        SelectQuickSlot(_settings.SelectedQuickSlot, save: false);
         ApplySize(_strokeSizeIndex);
         SelectTool(ActiveTool.CursorNormal);
         UpdateHistoryButtons();
         RefreshMenuLabels();
         ApplyDiscreetOpacity(isMouseOver: false);
+        ApplyDirectionLayout(_settings.ToolbarDirection, keepCircleFixed: false);
+
+        if (startCollapsed)
+        {
+            _isCollapsed = true;
+            ExpandedBar.Visibility = Visibility.Collapsed;
+            _drawingsVisible = false;
+            _overlay.SetDrawingsVisible(false);
+            UpdateTopCircleStyle();
+        }
+
+        Closing += (_, _) => SaveCirclePosition();
     }
 
     private void OnToolbarKeyDown(object sender, KeyEventArgs e)
@@ -128,9 +155,14 @@ public partial class ToolbarWindow : Window
                 _overlay.DrawingSurface.Redo();
                 e.Handled = true;
             }
+            else if (e.Key == Key.C)
+            {
+                if (_overlay.CopySelectedElements())
+                    e.Handled = true;
+            }
             else if (e.Key == Key.V)
             {
-                if (_overlay.PasteImageFromClipboard())
+                if (_overlay.SmartPaste())
                 {
                     SelectTool(ActiveTool.SelectMove);
                     e.Handled = true;
@@ -139,21 +171,92 @@ public partial class ToolbarWindow : Window
         }
     }
 
+    private Point GetCircleOffsetInWindow()
+    {
+        UpdateLayout();
+        if (TopHandleCircle.ActualWidth > 0 && TopHandleCircle.ActualHeight > 0)
+            return TopHandleCircle.TranslatePoint(new Point(0, 0), this);
+
+        // Fallback exato caso o layout ainda não tenha passado pelo Arrange
+        double barW = ExpandedBar.Visibility == Visibility.Visible ? ExpandedBar.DesiredSize.Width : 0;
+        double barH = ExpandedBar.Visibility == Visibility.Visible ? ExpandedBar.DesiredSize.Height : 0;
+        return _direction switch
+        {
+            ToolbarDirection.Up => new Point(10 + Math.Max(0, (barW - 36) / 2.0), 10 + Math.Max(0, barH - 8)),
+            ToolbarDirection.Left => new Point(10 + Math.Max(0, barW - 8), 10 + Math.Max(0, (barH - 36) / 2.0)),
+            _ => new Point(10, 10)
+        };
+    }
+
+    private void ClampCircleToMonitor()
+    {
+        if (!IsLoaded) return;
+        var offset = GetCircleOffsetInWindow();
+        double circleW = TopHandleCircle.ActualWidth > 0 ? TopHandleCircle.ActualWidth : 36;
+        double circleH = TopHandleCircle.ActualHeight > 0 ? TopHandleCircle.ActualHeight : 36;
+
+        double cx = Left + offset.X;
+        double cy = Top + offset.Y;
+
+        var source = PresentationSource.FromVisual(this);
+        double scaleX = source?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
+        double scaleY = source?.CompositionTarget?.TransformToDevice.M22 ?? 1.0;
+
+        var physPt = new System.Drawing.Point(
+            (int)Math.Round((cx + circleW / 2.0) * scaleX),
+            (int)Math.Round((cy + circleH / 2.0) * scaleY));
+        var bounds = Forms.Screen.FromPoint(physPt).Bounds;
+
+        double minX = bounds.Left / scaleX + 2;
+        double maxX = bounds.Right / scaleX - circleW - 2;
+        double minY = bounds.Top / scaleY + 2;
+        double maxY = bounds.Bottom / scaleY - circleH - 2;
+
+        double clampedX = Math.Clamp(cx, minX, Math.Max(minX, maxX));
+        double clampedY = Math.Clamp(cy, minY, Math.Max(minY, maxY));
+
+        if (Math.Abs(clampedX - cx) > 0.5 || Math.Abs(clampedY - cy) > 0.5)
+        {
+            Left = clampedX - offset.X;
+            Top = clampedY - offset.Y;
+        }
+    }
+
+    private void SaveCirclePosition()
+    {
+        if (!IsLoaded) return;
+        ClampCircleToMonitor();
+        var offset = GetCircleOffsetInWindow();
+        _settings.CircleLeft = Left + offset.X;
+        _settings.CircleTop = Top + offset.Y;
+        _settings.ToolbarLeft = Left;
+        _settings.ToolbarTop = Top;
+        _settings.Save();
+    }
+
     private void RestoreOrDefaultPosition()
     {
+        UpdateLayout();
         var virt = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop,
             SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
-        if (_settings.ToolbarLeft is double l && _settings.ToolbarTop is double t
-            && virt.Contains(new Point(l + Width / 2, t + 23)))
+
+        double? savedCircleX = _settings.CircleLeft ?? (_settings.ToolbarLeft is double tl ? tl + 10 : null);
+        double? savedCircleY = _settings.CircleTop ?? (_settings.ToolbarTop is double tt ? tt + 10 : null);
+
+        if (savedCircleX is double cx && savedCircleY is double cy
+            && virt.Contains(new Point(cx + 18, cy + 18)))
         {
-            Left = l;
-            Top = t;
+            var offset = GetCircleOffsetInWindow();
+            Left = cx - offset.X;
+            Top = cy - offset.Y;
+            ClampCircleToMonitor();
             return;
         }
 
         var workArea = SystemParameters.WorkArea;
-        Left = workArea.Right - Width - 12;
+        Left = workArea.Right - ActualWidth - 12;
         Top = workArea.Top + Math.Max(20, (workArea.Height - ActualHeight) / 2.0);
+        ClampCircleToMonitor();
     }
 
     public void RefreshMenuLabels()
@@ -164,12 +267,134 @@ public partial class ToolbarWindow : Window
         UpdateTopCircleStyle();
         UpdateActiveToolHighlight();
         SetButtonActive(BtnFadeInk, _overlay.FadeSpeed != FadeInkSpeed.Off);
-        SetButtonActive(BtnBoard, _boardMode != BoardMode.None);
+        SetButtonActive(BtnBoard, _boardMode != BoardMode.None || _showGrid);
 
         if (_overlay.AllMonitors != _settings.AllMonitors)
         {
             _overlay.AllMonitors = _settings.AllMonitors;
             _overlay.SyncBounds();
+        }
+
+        if (_direction != _settings.ToolbarDirection)
+            ApplyDirectionLayout(_settings.ToolbarDirection, keepCircleFixed: true);
+    }
+
+    private void ApplyDirectionLayout(ToolbarDirection dir, bool keepCircleFixed)
+    {
+        Point? anchorBefore = null;
+        if (keepCircleFixed && IsLoaded)
+        {
+            var pt = TopHandleCircle.TranslatePoint(new Point(0, 0), this);
+            anchorBefore = new Point(Left + pt.X, Top + pt.Y);
+        }
+
+        _direction = dir;
+        bool horizontal = dir is ToolbarDirection.Left or ToolbarDirection.Right;
+        bool circleFirst = dir is ToolbarDirection.Down or ToolbarDirection.Right;
+
+        RootPanel.Orientation = horizontal ? Orientation.Horizontal : Orientation.Vertical;
+        ToolsPanel.Orientation = horizontal ? Orientation.Horizontal : Orientation.Vertical;
+
+        RootPanel.Children.Clear();
+        if (circleFirst)
+        {
+            RootPanel.Children.Add(TopHandleCircle);
+            RootPanel.Children.Add(ExpandedBar);
+        }
+        else
+        {
+            RootPanel.Children.Add(ExpandedBar);
+            RootPanel.Children.Add(TopHandleCircle);
+        }
+
+        ToolsPanel.Children.Clear();
+        if (circleFirst)
+        {
+            foreach (var item in _originalToolOrder)
+                ToolsPanel.Children.Add(item);
+        }
+        else
+        {
+            for (int i = _originalToolOrder.Count - 1; i >= 0; i--)
+                ToolsPanel.Children.Add(_originalToolOrder[i]);
+        }
+
+        if (horizontal)
+        {
+            ExpandedBar.Width = double.NaN;
+            ExpandedBar.Height = 44;
+            ExpandedBar.Margin = dir == ToolbarDirection.Right
+                ? new Thickness(-8, 0, 0, 0)
+                : new Thickness(0, 0, -8, 0);
+            ExpandedBar.Padding = dir == ToolbarDirection.Right
+                ? new Thickness(12, 3, 6, 3)
+                : new Thickness(6, 3, 12, 3);
+
+            foreach (var child in ToolsPanel.Children)
+            {
+                if (child is Button b && b != BtnCurrentColor)
+                {
+                    b.Width = 30;
+                    b.Height = 36;
+                    b.Margin = new Thickness(1, 0, 1, 0);
+                }
+            }
+
+            foreach (var sep in new[] { Sep1, Sep2, Sep3, Sep4 })
+            {
+                sep.Width = 1;
+                sep.Height = 22;
+                sep.Margin = new Thickness(3, 4, 3, 4);
+            }
+
+            QuickColorsGrid.Margin = circleFirst
+                ? new Thickness(1, 0, 4, 0)
+                : new Thickness(4, 0, 1, 0);
+            BtnCurrentColor.Width = 22;
+            BtnCurrentColor.Height = 32;
+        }
+        else
+        {
+            ExpandedBar.Width = 44;
+            ExpandedBar.Height = double.NaN;
+            ExpandedBar.Margin = dir == ToolbarDirection.Down
+                ? new Thickness(0, -8, 0, 0)
+                : new Thickness(0, 0, 0, -8);
+            ExpandedBar.Padding = dir == ToolbarDirection.Down
+                ? new Thickness(3, 12, 3, 6)
+                : new Thickness(3, 6, 3, 12);
+
+            foreach (var child in ToolsPanel.Children)
+            {
+                if (child is Button b && b != BtnCurrentColor)
+                {
+                    b.Width = 36;
+                    b.Height = 30;
+                    b.Margin = new Thickness(0, 1, 0, 1);
+                }
+            }
+
+            foreach (var sep in new[] { Sep1, Sep2, Sep3, Sep4 })
+            {
+                sep.Width = double.NaN;
+                sep.Height = 1;
+                sep.Margin = new Thickness(4, 3, 4, 3);
+            }
+
+            QuickColorsGrid.Margin = circleFirst
+                ? new Thickness(0, 1, 0, 4)
+                : new Thickness(0, 4, 0, 1);
+            BtnCurrentColor.Width = 32;
+            BtnCurrentColor.Height = 22;
+        }
+
+        if (anchorBefore is Point oldAnchor)
+        {
+            UpdateLayout();
+            var ptAfter = TopHandleCircle.TranslatePoint(new Point(0, 0), this);
+            Left = oldAnchor.X - ptAfter.X;
+            Top = oldAnchor.Y - ptAfter.Y;
+            SaveCirclePosition();
         }
     }
 
@@ -218,23 +443,25 @@ public partial class ToolbarWindow : Window
             return;
         }
 
-        _settings.ToolbarLeft = Left;
-        _settings.ToolbarTop = Top;
-        _settings.Save();
+        SaveCirclePosition();
         _overlay.SyncBounds(); // se a barra mudou de monitor, a tela de desenho vai junto
     }
 
     private void ToggleCollapsed()
     {
         CloseAllPopups();
-        double lockedLeft = Left;
-        double lockedTop = Top;
+        var anchorBefore = TopHandleCircle.TranslatePoint(new Point(0, 0), this);
+        double anchorScreenX = Left + anchorBefore.X;
+        double anchorScreenY = Top + anchorBefore.Y;
 
         _isCollapsed = !_isCollapsed;
         ExpandedBar.Visibility = _isCollapsed ? Visibility.Collapsed : Visibility.Visible;
 
-        Left = lockedLeft;
-        Top = lockedTop;
+        UpdateLayout();
+        var anchorAfter = TopHandleCircle.TranslatePoint(new Point(0, 0), this);
+        Left = anchorScreenX - anchorAfter.X;
+        Top = anchorScreenY - anchorAfter.Y;
+        SaveCirclePosition();
 
         UpdateTopCircleStyle();
 
@@ -244,13 +471,19 @@ public partial class ToolbarWindow : Window
         if (_isCollapsed)
         {
             _savedBoardMode = _boardMode;
+            _savedShowGrid = _showGrid;
             if (_boardMode != BoardMode.None)
                 _overlay.SetBoardMode(BoardMode.None);
+            if (_showGrid)
+                _overlay.SetGridVisible(false);
             SelectTool(ActiveTool.CursorNormal);
         }
-        else if (_savedBoardMode != BoardMode.None)
+        else
         {
-            _overlay.SetBoardMode(_savedBoardMode);
+            if (_savedBoardMode != BoardMode.None)
+                _overlay.SetBoardMode(_savedBoardMode);
+            if (_savedShowGrid)
+                _overlay.SetGridVisible(true);
         }
     }
 
@@ -367,11 +600,26 @@ public partial class ToolbarWindow : Window
     private void SubBoardGray_Click(object sender, RoutedEventArgs e) => SetBoard(BoardMode.SoftGray);
     private void SubBoardBlack_Click(object sender, RoutedEventArgs e) => SetBoard(BoardMode.Blackboard);
 
+    private void SubBoardGrid_Click(object sender, RoutedEventArgs e)
+    {
+        _showGrid = !_showGrid;
+        _overlay.SetGridVisible(_showGrid);
+        UpdateBoardGridHighlight();
+        SetButtonActive(BtnBoard, _boardMode != BoardMode.None || _showGrid);
+        PopBoard.IsOpen = false;
+    }
+
+    private void UpdateBoardGridHighlight()
+    {
+        BtnBoardGrid.Background = _showGrid ? new SolidColorBrush(Color.FromRgb(0x3B, 0x45, 0x54)) : Brushes.Transparent;
+        BtnBoardGrid.BorderBrush = _showGrid ? new SolidColorBrush(Color.FromRgb(0xFA, 0xFA, 0xFA)) : Brushes.Transparent;
+    }
+
     private void SetBoard(BoardMode mode)
     {
         _boardMode = mode;
         _overlay.SetBoardMode(mode);
-        SetButtonActive(BtnBoard, mode != BoardMode.None);
+        SetButtonActive(BtnBoard, mode != BoardMode.None || _showGrid);
         PopBoard.IsOpen = false;
     }
 
@@ -405,7 +653,7 @@ public partial class ToolbarWindow : Window
             catch (Exception ex)
             {
                 if (wasVisible) Show();
-                MessageBox.Show($"Não foi possível capturar o recorte:\n{ex.Message}", "Caneta Mágica", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show($"Não foi possível capturar o recorte:\n{ex.Message}", "Vellum", MessageBoxButton.OK, MessageBoxImage.Error);
                 return;
             }
         }
@@ -440,7 +688,7 @@ public partial class ToolbarWindow : Window
         catch (Exception ex)
         {
             if (wasVisible) Show();
-            MessageBox.Show($"Não foi possível capturar a tela inteira:\n{ex.Message}", "Caneta Mágica", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show($"Não foi possível capturar a tela inteira:\n{ex.Message}", "Vellum", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
@@ -458,7 +706,7 @@ public partial class ToolbarWindow : Window
             if (_overlay.PasteImageFile(dlg.FileName))
                 SelectTool(ActiveTool.SelectMove);
             else
-                MessageBox.Show("Não foi possível carregar este arquivo de imagem/GIF.", "Caneta Mágica", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show("Não foi possível carregar este arquivo de imagem/GIF.", "Vellum", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
@@ -476,6 +724,11 @@ public partial class ToolbarWindow : Window
     private void MenuSettings_Click(object sender, RoutedEventArgs e)
     {
         PopMenu.IsOpen = false;
+        OpenSettings();
+    }
+
+    public void OpenSettings()
+    {
         var win = new SettingsWindow(_settings, _onToggleTheme, RefreshMenuLabels);
         win.ShowDialog();
     }
@@ -503,6 +756,9 @@ public partial class ToolbarWindow : Window
     private void MenuHideBar_Click(object sender, RoutedEventArgs e)
     {
         PopMenu.IsOpen = false;
+        _showGrid = false;
+        _overlay.SetGridVisible(false);
+        UpdateBoardGridHighlight();
         SetBoard(BoardMode.None);
         SelectTool(ActiveTool.CursorNormal);
         Hide();
@@ -574,7 +830,7 @@ public partial class ToolbarWindow : Window
             SelectQuickSlot(slot);
     }
 
-    private void SelectQuickSlot(int slot)
+    private void SelectQuickSlot(int slot, bool save = true)
     {
         _selectedQuickSlot = Math.Clamp(slot, 0, 3);
         Border[] slots = [QuickSlot0, QuickSlot1, QuickSlot2, QuickSlot3];
@@ -587,6 +843,11 @@ public partial class ToolbarWindow : Window
         }
 
         ApplyColor(_quickColors[_selectedQuickSlot], updateSelectedSlot: false);
+        if (save)
+        {
+            _settings.SelectedQuickSlot = _selectedQuickSlot;
+            _settings.Save();
+        }
     }
 
     private void BtnCurrentColor_Click(object sender, RoutedEventArgs e)
@@ -598,6 +859,7 @@ public partial class ToolbarWindow : Window
     private void SvCanvas_MouseDown(object sender, MouseButtonEventArgs e)
     {
         _draggingSv = true;
+        _overlay.BeginSelectedColorEdit();
         SvCanvas.CaptureMouse();
         UpdateSvFromPoint(e.GetPosition(SvCanvas));
     }
@@ -612,12 +874,14 @@ public partial class ToolbarWindow : Window
         if (!_draggingSv) return;
         _draggingSv = false;
         SvCanvas.ReleaseMouseCapture();
+        _overlay.EndSelectedColorEdit();
         _settings.Save();
     }
 
     private void HueCanvas_MouseDown(object sender, MouseButtonEventArgs e)
     {
         _draggingHue = true;
+        _overlay.BeginSelectedColorEdit();
         HueCanvas.CaptureMouse();
         UpdateHueFromPoint(e.GetPosition(HueCanvas));
     }
@@ -632,6 +896,7 @@ public partial class ToolbarWindow : Window
         if (!_draggingHue) return;
         _draggingHue = false;
         HueCanvas.ReleaseMouseCapture();
+        _overlay.EndSelectedColorEdit();
         _settings.Save();
     }
 
@@ -640,7 +905,7 @@ public partial class ToolbarWindow : Window
         _pickerSat = Math.Clamp(p.X / SvCanvas.Width, 0.0, 1.0);
         _pickerVal = Math.Clamp(1.0 - (p.Y / SvCanvas.Height), 0.0, 1.0);
         UpdateSpectrumThumbs();
-        ApplyColor(HsvToRgb(_pickerHue, _pickerSat, _pickerVal), updateSelectedSlot: true);
+        ApplyColor(HsvToRgb(_pickerHue, _pickerSat, _pickerVal), updateSelectedSlot: true, commitUndo: false);
     }
 
     private void UpdateHueFromPoint(Point p)
@@ -648,7 +913,7 @@ public partial class ToolbarWindow : Window
         _pickerHue = Math.Clamp(p.X / HueCanvas.Width, 0.0, 1.0) * 360.0;
         SvHueLayer.Fill = new SolidColorBrush(HsvToRgb(_pickerHue, 1.0, 1.0));
         UpdateSpectrumThumbs();
-        ApplyColor(HsvToRgb(_pickerHue, _pickerSat, _pickerVal), updateSelectedSlot: true);
+        ApplyColor(HsvToRgb(_pickerHue, _pickerSat, _pickerVal), updateSelectedSlot: true, commitUndo: false);
     }
 
     private void SyncSpectrumFromColor(Color color)
@@ -709,10 +974,10 @@ public partial class ToolbarWindow : Window
         v = max;
     }
 
-    private void ApplyColor(Color color, bool updateSelectedSlot)
+    private void ApplyColor(Color color, bool updateSelectedSlot, bool commitUndo = true)
     {
         _currentColor = color;
-        _overlay.SetColor(color);
+        _overlay.SetColor(color, commitUndo);
         var brush = new SolidColorBrush(color);
         BtnCurrentColor.Background = brush;
 
@@ -793,10 +1058,24 @@ public partial class ToolbarWindow : Window
                 // Pixels físicos do monitor onde a barra está (não só o principal)
                 var workArea = Forms.Screen.FromHandle(new WindowInteropHelper(this).Handle).WorkingArea;
                 double scale = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
-                double rightEdge = PointToScreen(new Point(ActualWidth, 0)).X;
-                bool openLeft = rightEdge + 230 * scale > workArea.Right;
-                target.Placement = openLeft ? PlacementMode.Left : PlacementMode.Right;
-                target.HorizontalOffset = openLeft ? -6 : 6;
+                bool isHorizontal = _direction is ToolbarDirection.Left or ToolbarDirection.Right;
+
+                if (isHorizontal)
+                {
+                    double bottomEdge = PointToScreen(new Point(0, ActualHeight)).Y;
+                    bool openTop = bottomEdge + 230 * scale > workArea.Bottom;
+                    target.Placement = openTop ? PlacementMode.Top : PlacementMode.Bottom;
+                    target.HorizontalOffset = 0;
+                    target.VerticalOffset = openTop ? -6 : 6;
+                }
+                else
+                {
+                    double rightEdge = PointToScreen(new Point(ActualWidth, 0)).X;
+                    bool openLeft = rightEdge + 230 * scale > workArea.Right;
+                    target.Placement = openLeft ? PlacementMode.Left : PlacementMode.Right;
+                    target.HorizontalOffset = openLeft ? -6 : 6;
+                    target.VerticalOffset = 0;
+                }
             }
             target.IsOpen = true;
         }

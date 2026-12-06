@@ -1,6 +1,7 @@
 ﻿# gerado pelo build (refaz com dotnet build/publish)
 bin/
 obj/
+publish/
 *.exe
 *.zip
 # editor

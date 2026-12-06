@@ -55,7 +55,7 @@ internal static class ScreenshotHelper
     public static string SaveToFolder(Bitmap bmp, string folder)
     {
         Directory.CreateDirectory(folder);
-        string fileName = $"CanetaMagica_{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.png";
+        string fileName = $"Vellum_{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.png";
         string fullPath = Path.Combine(folder, fileName);
         bmp.Save(fullPath, ImageFormat.Png);
         return fullPath;

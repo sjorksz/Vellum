@@ -34,6 +34,14 @@ public enum BoardMode
     Blackboard
 }
 
+public enum ToolbarDirection
+{
+    Down,
+    Up,
+    Left,
+    Right
+}
+
 public enum FadeInkSpeed
 {
     Off = 0,
