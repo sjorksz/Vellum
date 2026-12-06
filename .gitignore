@@ -1,0 +1,10 @@
+﻿# gerado pelo build (refaz com dotnet build/publish)
+bin/
+obj/
+*.exe
+*.zip
+# editor
+.vs/
+.vscode/
+*.user
+*.log

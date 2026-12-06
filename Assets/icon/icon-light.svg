@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+<linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e4e5e9"/></linearGradient>
+<defs>
+  <!-- caneta: corpo novo em ampulheta (bojo na tampa, cintura na pegada), anel separado por respiro, pena com ombros abaulados -->
+  <mask id="cut" maskUnits="userSpaceOnUse" x="-200" y="-700" width="400" height="760">
+    <rect x="-200" y="-700" width="400" height="760" fill="#fff"/>
+    <circle cx="0" cy="-150" r="17" fill="#000"/>
+    <rect x="-5" y="-150" width="10" height="140" fill="#000"/>
+  </mask>
+  <g id="pen">
+    <path d="M -50,-572 C -30,-590 30,-590 50,-572 C 70,-552 80,-500 76,-460 C 72,-400 58,-360 58,-330 C 58,-316 66,-306 72,-300 L -72,-300 C -66,-306 -58,-316 -58,-330 C -58,-360 -72,-400 -76,-460 C -80,-500 -70,-552 -50,-572 Z"/>
+    <rect x="-72" y="-286" width="144" height="46" rx="14"/>
+    <path mask="url(#cut)" d="M -60,-226 L 60,-226 C 82,-160 50,-78 0,0 C -50,-78 -82,-160 -60,-226 Z"/>
+  </g>
+  <path id="ink" d="M 396,650 C 330,664 268,684 282,708 C 296,730 420,724 560,744 C 690,764 790,806 846,842 C 770,830 660,812 540,800 C 380,786 236,766 248,706 C 258,664 340,648 396,650 Z"/>
+</defs>
+<rect x="64" y="64" width="896" height="896" rx="216" fill="url(#bg)"/>
+<rect x="65.5" y="65.5" width="893" height="893" rx="214.5" fill="none" stroke="rgba(0,0,0,.08)" stroke-width="3"/>
+<g fill="#15161a" transform="translate(18 -28)">
+  <use href="#ink"/>
+  <use href="#pen" transform="translate(400 640) rotate(35)"/>
+</g>
+</svg>

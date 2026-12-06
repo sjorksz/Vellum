@@ -1,0 +1,16 @@
+<Window x:Class="CanetaMagica.Windows.OverlayWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:CanetaMagica.Controls"
+        Title="Caneta Mágica — Tela"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize">
+    <Grid>
+        <controls:DrawingSurface x:Name="Surface"/>
+        <Canvas x:Name="EditorCanvas" IsHitTestVisible="True"/>
+    </Grid>
+</Window>

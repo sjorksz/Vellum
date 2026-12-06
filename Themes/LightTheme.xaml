@@ -1,0 +1,21 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <SolidColorBrush x:Key="BarBackgroundBrush" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="BarBorderBrush" Color="#D4D4D8"/>
+    <SolidColorBrush x:Key="BarDividerBrush" Color="#E4E4E7"/>
+    <SolidColorBrush x:Key="IconBrush" Color="#18181B"/>
+    <SolidColorBrush x:Key="IconDisabledBrush" Color="#A1A1AA"/>
+    <SolidColorBrush x:Key="ButtonHoverBrush" Color="#F4F4F5"/>
+    <SolidColorBrush x:Key="ButtonActiveBrush" Color="#18181B"/>
+    <SolidColorBrush x:Key="ButtonActiveBorderBrush" Color="#18181B"/>
+    <SolidColorBrush x:Key="ButtonActiveIconBrush" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="CollapsedEyeBgBrush" Color="#141416"/>
+    <SolidColorBrush x:Key="TopCircleBgBrush" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="TopCircleBorderBrush" Color="#27272A"/>
+    <SolidColorBrush x:Key="SubmenuDarkBgBrush" Color="#18181B"/>
+    <SolidColorBrush x:Key="SubmenuDarkBorderBrush" Color="#3F3F46"/>
+    <SolidColorBrush x:Key="MenuBgBrush" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="MenuTextBrush" Color="#18181B"/>
+    <SolidColorBrush x:Key="MenuHoverBrush" Color="#F4F4F5"/>
+    <SolidColorBrush x:Key="SubArrowBrush" Color="#71717A"/>
+</ResourceDictionary>

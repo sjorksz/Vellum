@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#26272b"/><stop offset="1" stop-color="#0e0f11"/></linearGradient>
+  <clipPath id="tile"><rect x="64" y="64" width="896" height="896" rx="216"/></clipPath>
+  <mask id="cut" maskUnits="userSpaceOnUse" x="-300" y="-1400" width="600" height="1460"><rect x="-300" y="-1400" width="600" height="1460" fill="#fff"/><rect x="-140" y="-386" width="280" height="16" fill="#000"/><rect x="-140" y="-446" width="280" height="16" fill="#000"/><circle cx="0" cy="-196" r="19" fill="#000"/><rect x="-5" y="-196" width="10" height="180" fill="#000"/></mask>
+</defs>
+<rect x="64" y="64" width="896" height="896" rx="216" fill="url(#bg)"/>
+<g fill="#f5f5f7">
+  <!-- traço: sai da ponta da pena, faz a curva e abre até sangrar no canto inferior -->
+  <g clip-path="url(#tile)"><path transform="translate(74 643) scale(1.6)" d="M 172,-8 C 150,0 128,10 134,20 C 142,32 200,42 280,56 C 345,68 352,92 300,106 C 230,124 110,132 -60,136 L -60,240 L 760,240 L 760,150 C 600,105 420,62 260,38 C 200,28 168,20 166,12 C 165,4 168,-2 172,-8 Z"/></g>
+  <g clip-path="url(#tile)"><g mask="url(#cut)" transform="translate(349 630) rotate(40)"><path d="M 0,0 L -90,-212 L -78,-304 L 78,-304 L 90,-212 Z" stroke-linejoin="round"/><rect x="-92" y="-446" width="184" height="146"/><path d="M -92,-430 L 92,-430 L 150,-1300 L -150,-1300 Z"/></g></g>
+</g>
+</svg>

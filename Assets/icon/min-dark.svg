@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#26272b"/><stop offset="1" stop-color="#0e0f11"/></linearGradient>
+  <mask id="cut" maskUnits="userSpaceOnUse" x="-200" y="-700" width="400" height="760">
+    <rect x="-200" y="-700" width="400" height="760" fill="#fff"/>
+    <rect x="-80" y="-446" width="160" height="16" fill="#000"/>
+    <circle cx="0" cy="-128" r="15" fill="#000"/>
+    <rect x="-4.5" y="-128" width="9" height="118" fill="#000"/>
+  </mask>
+</defs>
+<rect x="64" y="64" width="896" height="896" rx="216" fill="url(#bg)"/>
+<g fill="#f5f5f7">
+  <path d="M 432,646 C 330,668 250,712 262,746 C 276,782 420,770 600,720 C 450,752 318,764 300,738 C 284,714 340,678 432,646 Z"/>
+  <g mask="url(#cut)" transform="translate(440 638) rotate(40)">
+    <rect x="-56" y="-520" width="112" height="296" rx="20"/>
+    <path d="M -56,-208 L 56,-208 C 56,-118 30,-50 0,0 C -30,-50 -56,-118 -56,-208 Z"/>
+  </g>
+</g>
+</svg>
